@@ -1,0 +1,716 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import 'data/database.dart';
+import 'data/finance.dart';
+import 'format.dart';
+import 'models.dart';
+
+/// State aplikasi. Data dipegang di memori agar layar cepat, dan setiap
+/// perubahan ikut ditulis ke database SQLite di HP (lihat [open]).
+/// Tanpa database (mis. di test), state hanya hidup di memori.
+class AppState extends ChangeNotifier {
+  ThemeMode themeMode = ThemeMode.system;
+
+  final commodities = const <Commodity>[
+    Commodity(
+      id: 'rjA',
+      name: 'Rajungan Super (A)',
+      category: 'Rajungan',
+      buyPrice: 95000,
+      maxKg: 30,
+      icon: Icons.phishing_rounded,
+    ),
+    Commodity(
+      id: 'rjB',
+      name: 'Rajungan Reguler (B)',
+      category: 'Rajungan',
+      buyPrice: 62000,
+      maxKg: 25,
+      icon: Icons.phishing_rounded,
+    ),
+    Commodity(
+      id: 'trN',
+      name: 'Teri Nasi',
+      category: 'Teri',
+      buyPrice: 42000,
+      maxKg: 120,
+      icon: Icons.set_meal_rounded,
+    ),
+    Commodity(
+      id: 'trJ',
+      name: 'Teri Jengki',
+      category: 'Teri',
+      buyPrice: 26000,
+      maxKg: 150,
+      icon: Icons.set_meal_rounded,
+    ),
+  ];
+
+  final drivers = <String>['Cak Rofik', 'Mas Hafid', 'Pak Sutrisno'];
+  final factories = <String>[
+    'Pabrik Rajungan Gresik',
+    'Cold Storage Pasuruan',
+    'UD Mina Sejahtera',
+  ];
+
+  final fishers = <Fisher>[];
+  final inbounds = <InboundTx>[];
+  final shipments = <Shipment>[];
+  final ledger = <SavingsEntry>[];
+
+  final _stockKg = <String, double>{};
+  final _stockValue = <String, double>{};
+  final _history = <String, List<double>>{
+    // Riwayat berat setoran 30 hari terakhir — dasar statistik deteksi anomali.
+    'rjA': [6.5, 8.2, 7.0, 9.4, 5.8, 10.1, 7.6, 8.8, 6.9, 9.0, 7.3, 8.5],
+    'rjB': [4.2, 5.5, 3.8, 6.1, 4.9, 5.2, 4.4, 6.6, 5.0, 3.9],
+    'trN': [22, 30, 18.5, 26, 35, 24, 28.5, 20, 31, 27],
+    'trJ': [40, 55, 38, 47, 60, 52, 44, 49, 58, 41],
+  };
+  final _lastPrice = <String, int>{};
+  int _seq = 1040;
+
+  AppDatabase? _db;
+  Future<void> _writes = Future.value();
+
+  /// State di memori saja, berisi data contoh (dipakai test).
+  AppState({bool seed = true}) {
+    if (seed) _seed();
+  }
+
+  /// Buka state yang tersimpan di database. Pada pemakaian pertama
+  /// database masih kosong, jadi diisi data contoh lebih dulu.
+  static Future<AppState> open(AppDatabase db) async {
+    final app = AppState(seed: false).._db = db;
+    if (await db.isEmpty) {
+      app._seed();
+    } else {
+      app._restore(await db.loadAll(app.commodities));
+    }
+    await app.flush();
+    return app;
+  }
+
+  /// Tunggu semua penulisan ke database selesai.
+  Future<void> flush() => _writes;
+
+  /// Antrekan penulisan ke database (berurutan, tidak memblokir layar).
+  void _persist(Future<void> Function(AppDatabase db) write) {
+    final db = _db;
+    if (db == null) return;
+    _writes = _writes.then((_) => write(db)).catchError((
+      Object e,
+      StackTrace st,
+    ) {
+      debugPrint('Gagal menyimpan ke database: $e\n$st');
+    });
+  }
+
+  void _restore(StoredData data) {
+    fishers.addAll(data.fishers);
+    inbounds.addAll(data.inbounds);
+    shipments.addAll(data.shipments);
+    ledger.addAll(data.ledger);
+
+    // Stok & riwayat berat dihitung ulang dari transaksi, urut waktu.
+    // Diulang sesuai urutan pencatatan (nomor nota/surat jalan), karena
+    // transaksi bisa dicatat untuk tanggal yang sudah lewat.
+    int seqOf(String id) => int.tryParse(id.split('-').last) ?? 0;
+    final events = <(int, Object)>[
+      for (final t in inbounds) (seqOf(t.id), t),
+      for (final s in shipments) (seqOf(s.id), s),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    for (final (_, e) in events) {
+      if (e is InboundTx) {
+        _applyInbound(e.lines);
+      } else if (e is Shipment) {
+        for (final l in e.lines) {
+          _applyShipment(l.commodity, l.kg, l.avgCost);
+        }
+      }
+    }
+
+    final s = data.settings;
+    themeMode = ThemeMode.values.asNameMap()[s['theme']] ?? ThemeMode.system;
+    for (final c in commodities) {
+      final p = int.tryParse(s['price.${c.id}'] ?? '');
+      if (p != null) _lastPrice[c.id] = p;
+    }
+    for (final id in [
+      ...inbounds.map((t) => t.id),
+      ...shipments.map((s) => s.id),
+    ]) {
+      final n = int.tryParse(id.split('-').last);
+      if (n != null && n >= _seq) _seq = n + 1;
+    }
+  }
+
+  void toggleTheme(Brightness current) {
+    themeMode = current == Brightness.dark ? ThemeMode.light : ThemeMode.dark;
+    _persist((db) => db.setSetting('theme', themeMode.name));
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- Stok
+  double stockOf(Commodity c) => _stockKg[c.id] ?? 0;
+  double get totalStockKg => _stockKg.values.fold(0.0, (a, b) => a + b);
+
+  /// Harga beli rata-rata tertimbang dari stok yang ada di gudang.
+  int avgCostOf(Commodity c) {
+    final kg = stockOf(c);
+    if (kg <= 0.0001) return c.buyPrice;
+    return (_stockValue[c.id]! / kg).round();
+  }
+
+  // ------------------------------------------------------ Hari kerja
+  /// Hari yang sedang dicatat. Semua transaksi baru masuk ke tanggal ini,
+  /// dan ringkasan di Beranda/Kirim dihitung untuk tanggal ini.
+  /// Selalu kembali ke hari ini setiap aplikasi dibuka.
+  DateTime workDay = dateOnly(DateTime.now());
+
+  bool get isWorkDayToday => isSameDay(workDay, DateTime.now());
+
+  void setWorkDay(DateTime day) {
+    workDay = dateOnly(day);
+    notifyListeners();
+  }
+
+  void shiftWorkDay(int days) =>
+      setWorkDay(DateTime(workDay.year, workDay.month, workDay.day + days));
+
+  /// Waktu pencatatan: jam sekarang pada hari kerja yang dipilih.
+  DateTime stamp() {
+    final now = DateTime.now();
+    if (isWorkDayToday) return now;
+    return DateTime(
+      workDay.year,
+      workDay.month,
+      workDay.day,
+      now.hour,
+      now.minute,
+      now.second,
+    );
+  }
+
+  // ------------------------------------------------ Ringkasan hari kerja
+  Iterable<InboundTx> get dayInbounds =>
+      inbounds.where((t) => isSameDay(t.date, workDay));
+  Iterable<Shipment> get dayShipments =>
+      shipments.where((s) => isSameDay(s.date, workDay));
+  int get dayPurchase => purchaseOn(workDay);
+  double get dayKg => dayInbounds.fold(0.0, (s, t) => s + t.totalKg);
+  int get dayDeposits => dayInbounds.fold(0, (s, t) => s + t.savingsDeposit);
+  int get dayMargin => marginOn(workDay);
+
+  /// Sisipkan agar daftar tetap urut dari tanggal terbaru.
+  static void _insertByDate<T>(
+    List<T> list,
+    T item,
+    DateTime Function(T) dateOf,
+  ) {
+    final d = dateOf(item);
+    final i = list.indexWhere((e) => !dateOf(e).isAfter(d));
+    list.insert(i < 0 ? list.length : i, item);
+  }
+
+  // ------------------------------------------------- Margin harian (konsep)
+  // Rumus sesuai konsep: Total uang dari pabrik − Total uang yang
+  // dibayarkan ke nelayan pada hari yang sama = Margin keuntungan.
+  int revenueOn(DateTime day) => shipments
+      .where((s) => isSameDay(s.date, day))
+      .fold(0, (sum, s) => sum + s.revenue);
+  int purchaseOn(DateTime day) => inbounds
+      .where((t) => isSameDay(t.date, day))
+      .fold(0, (sum, t) => sum + t.total);
+  int marginOn(DateTime day) => revenueOn(day) - purchaseOn(day);
+  int get totalSavings => fishers.fold(0, (s, f) => s + f.savings);
+
+  /// Perhitungan laporan keuangan (hari, bulan, tahun).
+  FinanceCalculator get finance => FinanceCalculator(
+    inbounds: inbounds,
+    shipments: shipments,
+    ledger: ledger,
+  );
+
+  // ------------------------------------------------------ Deteksi anomali
+  /// "Sistem cerdas" di proses timbang: membandingkan berat input dengan
+  /// distribusi riwayat setoran (skor-z) dan batas fisik per komoditas,
+  /// lalu mengusulkan koreksi bila terindikasi salah titik desimal.
+  AnomalyResult checkWeight(Commodity c, double kg) {
+    if (kg <= 0) {
+      return const AnomalyResult(
+        AnomalyLevel.critical,
+        'Berat harus lebih dari 0 kg.',
+      );
+    }
+    final h = _history[c.id] ?? const <double>[];
+    if (h.length < 5) {
+      return kg > c.maxKg
+          ? AnomalyResult(
+              AnomalyLevel.critical,
+              'Melebihi batas wajar ${formatKg(c.maxKg)} per setoran.',
+            )
+          : const AnomalyResult.ok();
+    }
+    final mean = h.reduce((a, b) => a + b) / h.length;
+    final variance =
+        h.map((x) => (x - mean) * (x - mean)).reduce((a, b) => a + b) /
+        h.length;
+    final sd = math.max(math.sqrt(variance), mean * 0.25);
+    final z = (kg - mean) / sd;
+    final avgText = 'Rata-rata setoran: ${formatKg(mean)}';
+
+    if (kg > c.maxKg || z >= 3) {
+      final tenth = kg / 10;
+      final suggestion = (tenth - mean).abs() <= 2 * sd
+          ? double.parse(tenth.toStringAsFixed(2))
+          : null;
+      final reason = kg > c.maxKg
+          ? 'Melebihi batas wajar ${formatKg(c.maxKg)} per setoran.'
+          : 'Jauh di atas kebiasaan (skor-z ${formatNumber(double.parse(z.toStringAsFixed(1)))}).';
+      return AnomalyResult(
+        AnomalyLevel.critical,
+        '$reason $avgText.',
+        suggestion,
+      );
+    }
+    if (z >= 2) {
+      return AnomalyResult(
+        AnomalyLevel.warning,
+        'Lebih berat dari biasanya. $avgText.',
+      );
+    }
+    if (kg < mean / 8) {
+      final times10 = kg * 10;
+      final suggestion = (times10 - mean).abs() <= 2 * sd ? times10 : null;
+      return AnomalyResult(
+        AnomalyLevel.warning,
+        'Jauh lebih ringan dari biasanya — cek titik desimal. $avgText.',
+        suggestion,
+      );
+    }
+    return const AnomalyResult.ok();
+  }
+
+  // ------------------------------------------------------ Harga beli
+  /// Harga per kg terakhir yang diisi pengepul (null = belum pernah diisi).
+  int? lastPriceOf(Commodity c) => _lastPrice[c.id];
+
+  void setLastPrice(Commodity c, int price) {
+    _lastPrice[c.id] = price;
+    _persist((db) => db.setSetting('price.${c.id}', '$price'));
+    notifyListeners();
+  }
+
+  /// Cek salah ketik harga (kelebihan/kekurangan nol) terhadap harga acuan:
+  /// harga terakhir yang diisi, atau harga standar komoditas.
+  AnomalyResult checkPrice(Commodity c, double price) {
+    if (price <= 0) {
+      return const AnomalyResult(AnomalyLevel.critical, 'Harga harus diisi.');
+    }
+    final ref = (_lastPrice[c.id] ?? c.buyPrice).toDouble();
+    final ratio = price / ref;
+    final refText = 'Harga acuan ${formatRupiah(ref)}/kg';
+    if (ratio >= 3 || ratio <= 1 / 3) {
+      double? suggestion;
+      for (final f in [10.0, 0.1, 100.0, 0.01]) {
+        final cand = price / f;
+        if (cand / ref > 0.67 && cand / ref < 1.5) {
+          suggestion = cand.roundToDouble();
+        }
+      }
+      return AnomalyResult(
+        AnomalyLevel.critical,
+        'Jauh dari harga biasanya — cek jumlah nol. $refText.',
+        suggestion,
+      );
+    }
+    if (ratio > 1.3 || ratio < 0.7) {
+      return AnomalyResult(
+        AnomalyLevel.warning,
+        'Berbeda lebih dari 30% dari biasanya. $refText.',
+      );
+    }
+    return const AnomalyResult.ok();
+  }
+
+  // ------------------------------------------------------------ Transaksi
+  String _nextId(String prefix) => '$prefix-${_seq++}';
+
+  InboundTx addInbound({
+    required Fisher fisher,
+    required List<InboundLine> lines,
+    required int savingsDeposit,
+    DateTime? at,
+  }) {
+    final date = at ?? stamp();
+    _applyInbound(lines);
+    final id = _nextId('NT');
+    SavingsEntry? deposit;
+    if (savingsDeposit > 0) {
+      fisher.savings += savingsDeposit;
+      deposit = SavingsEntry(
+        fisher: fisher,
+        date: date,
+        amount: savingsDeposit,
+        type: LedgerType.deposit,
+        balanceAfter: fisher.savings,
+        note: 'Potong nota $id',
+      );
+      _insertByDate(ledger, deposit, (e) => e.date);
+    }
+    final tx = InboundTx(
+      id: id,
+      fisher: fisher,
+      date: date,
+      lines: lines,
+      savingsDeposit: savingsDeposit,
+      balanceAfter: fisher.savings,
+    );
+    _insertByDate(inbounds, tx, (t) => t.date);
+    _persist((db) => db.insertInbound(tx, deposit: deposit));
+    notifyListeners();
+    return tx;
+  }
+
+  void _applyInbound(List<InboundLine> lines) {
+    for (final l in lines) {
+      final id = l.commodity.id;
+      _stockKg[id] = stockOf(l.commodity) + l.kg;
+      _stockValue[id] = (_stockValue[id] ?? 0) + l.subtotal;
+      _history.putIfAbsent(id, () => []).addAll(l.weighings);
+    }
+  }
+
+  void _applyShipment(Commodity c, double kg, int avgCost) {
+    final remaining = stockOf(c) - kg;
+    _stockKg[c.id] = remaining < 0.001 ? 0 : remaining;
+    _stockValue[c.id] = remaining < 0.001 ? 0 : remaining * avgCost;
+  }
+
+  Shipment addShipment({
+    required String driver,
+    required String factory,
+    required List<({Commodity commodity, double kg, int price})> items,
+    DateTime? at,
+  }) {
+    final lines = <ShipmentLine>[];
+    for (final it in items) {
+      final c = it.commodity;
+      final avg = avgCostOf(c);
+      final kg = math.min(it.kg, stockOf(c));
+      lines.add(
+        ShipmentLine(
+          commodity: c,
+          kg: kg,
+          factoryPrice: it.price,
+          avgCost: avg,
+        ),
+      );
+      _applyShipment(c, kg, avg);
+    }
+    final s = Shipment(
+      id: _nextId('SJ'),
+      date: at ?? stamp(),
+      driver: driver,
+      factory: factory,
+      lines: lines,
+    );
+    _insertByDate(shipments, s, (x) => x.date);
+    _persist((db) => db.insertShipment(s));
+    notifyListeners();
+    return s;
+  }
+
+  void withdraw(Fisher f, int amount) {
+    f.savings -= amount;
+    final e = SavingsEntry(
+      fisher: f,
+      date: stamp(),
+      amount: amount,
+      type: LedgerType.withdrawal,
+      balanceAfter: f.savings,
+      note: 'Penarikan tunai',
+    );
+    _insertByDate(ledger, e, (x) => x.date);
+    _persist((db) => db.insertLedger(e));
+    notifyListeners();
+  }
+
+  Fisher addFisher({
+    required String name,
+    required String boat,
+    required String phone,
+  }) {
+    final f = Fisher(
+      id: 'F${fishers.length + 1}',
+      name: name,
+      boat: boat,
+      phone: phone,
+    );
+    fishers.add(f);
+    _persist((db) => db.insertFisher(f));
+    notifyListeners();
+    return f;
+  }
+
+  // ------------------------------------------------- Template WA Gateway
+  String inboundMessage(InboundTx t) {
+    final b = StringBuffer()
+      ..writeln('*NOTA SETORAN — PENGEPUL KADUARA BARAT*')
+      ..writeln('${t.id} · ${formatDateTime(t.date)}')
+      ..writeln()
+      ..writeln('Yth. ${t.fisher.name} (${t.fisher.boat})');
+    for (final l in t.lines) {
+      b.writeln(
+        '• ${l.commodity.name}: ${l.count}x timbang'
+        ' (${l.weighings.map(formatNumber).join(' + ')})'
+        ' = ${formatKg(l.kg)} × ${formatRupiah(l.price)}'
+        ' = ${formatRupiah(l.subtotal)}',
+      );
+    }
+    b
+      ..writeln()
+      ..writeln(
+        'Jumlah timbangan: ${t.weighCount} kali · Total ${formatKg(t.totalKg)}',
+      )
+      ..writeln('Nota: ${formatRupiah(t.total)}')
+      ..writeln('Masuk Tabungan: ${formatRupiah(t.savingsDeposit)}')
+      ..writeln('Tunai Diterima: *${formatRupiah(t.cash)}*')
+      ..writeln('Saldo Tabungan Anda saat ini: ${formatRupiah(t.balanceAfter)}')
+      ..writeln()
+      ..write('Terima kasih, semoga berkah melautnya.');
+    return b.toString();
+  }
+
+  String shipmentMessage(Shipment s) {
+    final b = StringBuffer()
+      ..writeln('*SURAT JALAN KADUARA BARAT*')
+      ..writeln('${s.id} · ${formatDateTime(s.date)}')
+      ..writeln()
+      ..writeln('Dikirim:');
+    for (final l in s.lines) {
+      b.writeln('• ${l.commodity.name}: ${formatKg(l.kg)}');
+    }
+    b
+      ..writeln('Total: ${formatKg(s.totalKg)}')
+      ..writeln()
+      ..writeln('Sopir: ${s.driver}')
+      ..writeln('Tujuan: ${s.factory}')
+      ..writeln()
+      ..write('Mohon disiapkan pembayarannya.');
+    return b.toString();
+  }
+
+  // --------------------------------------------------------------- Seed
+  void _seed() {
+    fishers.addAll([
+      Fisher(
+        id: 'F1',
+        name: 'Budi Santoso',
+        boat: 'KM Barokah Jaya',
+        phone: '0812-0000-1101',
+        savings: 1400000,
+      ),
+      Fisher(
+        id: 'F2',
+        name: 'Hasan Basri',
+        boat: 'KM Sumber Rejeki',
+        phone: '0812-0000-1102',
+        savings: 1050000,
+      ),
+      Fisher(
+        id: 'F3',
+        name: 'Sulaiman',
+        boat: 'KM Bintang Laut',
+        phone: '0812-0000-1103',
+        savings: 720000,
+      ),
+      Fisher(
+        id: 'F4',
+        name: 'Abdul Rahman',
+        boat: 'KM Putra Bahari',
+        phone: '0812-0000-1104',
+        savings: 2050000,
+      ),
+      Fisher(
+        id: 'F5',
+        name: 'Musleh',
+        boat: 'KM Al-Ikhlas',
+        phone: '0812-0000-1105',
+        savings: 315000,
+      ),
+      Fisher(
+        id: 'F6',
+        name: 'Saiful Anam',
+        boat: 'KM Mina Makmur',
+        phone: '0812-0000-1106',
+      ),
+    ]);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+
+    for (final f in fishers) {
+      _persist((db) => db.insertFisher(f));
+    }
+    for (final f in fishers.where((f) => f.savings > 0)) {
+      final e = SavingsEntry(
+        fisher: f,
+        date: today.subtract(const Duration(days: 14)),
+        amount: f.savings,
+        type: LedgerType.deposit,
+        balanceAfter: f.savings,
+        note: 'Saldo awal',
+      );
+      ledger.add(e);
+      _persist((db) => db.insertLedger(e));
+    }
+
+    InboundLine line(String id, List<double> weighings) {
+      final c = commodities.firstWhere((c) => c.id == id);
+      return InboundLine(commodity: c, weighings: weighings, price: c.buyPrice);
+    }
+
+    _seedHistory(today);
+
+    // Kemarin: setoran pagi lalu dikirim semua ke pabrik sore harinya.
+    addInbound(
+      fisher: fishers[1],
+      lines: [
+        line('rjA', [7.8, 6.4]),
+        line('trN', [24, 21.5]),
+      ],
+      savingsDeposit: 100000,
+      at: yesterday.add(const Duration(hours: 6, minutes: 20)),
+    );
+    addInbound(
+      fisher: fishers[3],
+      lines: [
+        line('rjB', [5.4]),
+        line('trJ', [46, 52]),
+      ],
+      savingsDeposit: 0,
+      at: yesterday.add(const Duration(hours: 7, minutes: 5)),
+    );
+    addShipment(
+      driver: 'Cak Rofik',
+      factory: 'Pabrik Rajungan Gresik',
+      items: [
+        (commodity: commodities[0], kg: 14.2, price: 112000),
+        (commodity: commodities[1], kg: 5.4, price: 74000),
+        (commodity: commodities[2], kg: 45.5, price: 50000),
+        (commodity: commodities[3], kg: 98, price: 31000),
+      ],
+      at: yesterday.add(const Duration(hours: 17, minutes: 30)),
+    );
+
+    // Hari ini (Pak Budi sengaja belum setor, untuk demo alur konsep).
+    addInbound(
+      fisher: fishers[2],
+      lines: [
+        line('rjA', [8.4, 7.2, 6.6]),
+        line('rjB', [4.6]),
+      ],
+      savingsDeposit: 100000,
+      at: today.add(const Duration(hours: 5, minutes: 50)),
+    );
+    addInbound(
+      fisher: fishers[4],
+      lines: [
+        line('trN', [27.5, 22]),
+      ],
+      savingsDeposit: 50000,
+      at: today.add(const Duration(hours: 6, minutes: 35)),
+    );
+    addInbound(
+      fisher: fishers[3],
+      lines: [
+        line('rjA', [9.1]),
+        line('trJ', [52, 47.5]),
+      ],
+      savingsDeposit: 0,
+      at: today.add(const Duration(hours: 7, minutes: 10)),
+    );
+  }
+
+  /// Data contoh ±5 bulan ke belakang agar grafik keuangan bulanan dan
+  /// tahunan langsung terisi. Tiap hari melaut: beberapa nelayan setor pagi,
+  /// sore semua stok dikirim ke pabrik. Tanpa potongan tabungan agar saldo
+  /// nelayan tetap sesuai contoh di konsep.
+  void _seedHistory(DateTime today) {
+    final rnd = math.Random(7);
+    const ranges = {
+      'rjA': (5.5, 10.5),
+      'rjB': (3.5, 6.5),
+      'trN': (18.0, 34.0),
+      'trJ': (38.0, 60.0),
+    };
+    double weight(String id) {
+      final (lo, hi) = ranges[id]!;
+      return ((lo + rnd.nextDouble() * (hi - lo)) * 10).round() / 10;
+    }
+
+    int roundTo500(double v) => (v / 500).round() * 500;
+
+    for (var back = 150; back >= 2; back--) {
+      if (rnd.nextDouble() < 0.25) continue; // tidak melaut (cuaca/libur)
+      final day = DateTime(today.year, today.month, today.day - back);
+      // Harga ikut musim: naik-turun pelan sepanjang bulan.
+      final season = 1 + 0.08 * math.sin(back / 9);
+      final setor = 1 + rnd.nextInt(3);
+      for (var i = 0; i < setor; i++) {
+        final ids = [...ranges.keys]..shuffle(rnd);
+        addInbound(
+          fisher: fishers[rnd.nextInt(fishers.length)],
+          lines: [
+            for (final id in ids.take(1 + rnd.nextInt(2)))
+              InboundLine(
+                commodity: commodities.firstWhere((c) => c.id == id),
+                weighings: [
+                  for (var w = 0; w <= rnd.nextInt(3); w++) weight(id),
+                ],
+                price: roundTo500(
+                  commodities.firstWhere((c) => c.id == id).buyPrice * season,
+                ),
+              ),
+          ],
+          savingsDeposit: 0,
+          at: day.add(Duration(hours: 5 + i, minutes: rnd.nextInt(50))),
+        );
+      }
+      addShipment(
+        driver: drivers[rnd.nextInt(drivers.length)],
+        factory: factories[rnd.nextInt(factories.length)],
+        items: [
+          for (final c in commodities)
+            if (stockOf(c) > 0)
+              (
+                commodity: c,
+                kg: stockOf(c),
+                price: roundTo500(
+                  avgCostOf(c) * (1.15 + rnd.nextDouble() * 0.12),
+                ),
+              ),
+        ],
+        at: day.add(const Duration(hours: 17)),
+      );
+    }
+  }
+}
+
+/// Menyediakan [AppState] ke seluruh widget tree.
+class AppScope extends InheritedNotifier<AppState> {
+  const AppScope({super.key, required AppState state, required super.child})
+    : super(notifier: state);
+
+  /// Membaca state dan ikut rebuild saat state berubah.
+  static AppState of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+
+  /// Membaca state tanpa berlangganan (untuk callback).
+  static AppState read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+}
