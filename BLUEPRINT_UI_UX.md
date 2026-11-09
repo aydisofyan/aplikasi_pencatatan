@@ -89,7 +89,7 @@ Setelah *Simpan*, halaman **Nota** terbuka. Halaman yang sama bisa dibuka lagi d
 
 ### Layar 5: Riwayat
 - *Segmented button* Masuk (nelayan) / Keluar (pabrik), dikelompokkan per hari.
-- Kartu dapat dibuka untuk melihat rincian. Tersedia tombol "Lihat nota WA" / "Lihat surat jalan", dan baris yang ditandai anomali diberi ikon peringatan.
+- Kartu dapat dibuka untuk melihat rincian. Tersedia tombol "Lihat & kirim nota" / "Lihat surat jalan", dan baris yang ditandai anomali diberi ikon peringatan.
 - Tombol ikon tabel di kanan atas: **Ekspor laporan Excel** (Hari ini / 7 hari / Bulan ini / Semua data). File `.xlsx` dibagikan lewat menu bagikan (WA, Drive, email).
 
 ### Layar 6: Keuangan (dari Beranda)
@@ -103,6 +103,15 @@ Dibuka lewat menu cepat **Keuangan** atau tombol "Lihat keuangan" di kartu utama
 - Pembelian per komoditas dan 5 nelayan dengan setoran terbesar.
 - Perhitungan ada di `lib/data/finance.dart` (`FinanceCalculator`). Data contoh berisi ±5 bulan ke belakang agar grafik langsung terisi.
 
+### Komponen bersama: Pemilih Hari Kerja
+
+Tampil di Beranda, Timbang, dan Kirim (`lib/widgets/day_bar.dart`), supaya transaksi yang terlewat tetap bisa dicatat ke tanggal yang benar.
+
+- Tombol ◀ ▶ berpindah satu hari. Ketuk tanggal untuk membuka kalender berbahasa Indonesia.
+- Transaksi baru masuk ke hari yang dipilih, dan ringkasan pembelian serta margin dihitung untuk hari itu.
+- Jika yang dipilih bukan hari ini, bilah berubah menjadi amber, muncul keterangan "Bukan hari ini — nota baru bertanggal …", dan tersedia tombol **Ke hari ini**.
+- Hari kerja tidak disimpan ke database, jadi selalu kembali ke hari ini setiap aplikasi dibuka.
+
 ## 5. Komponen "Sistem Cerdas"
 
 | Fitur | Cara kerja | Tampilan di UI |
@@ -112,14 +121,14 @@ Dibuka lewat menu cepat **Keuangan** atau tombol "Lihat keuangan" di kartu utama
 | **Koreksi titik desimal** | Jika `berat ÷ 10` (atau `× 10`) masuk rentang normal | Tombol "Maksudnya 8,5 kg?" yang memperbaiki angka dengan 1 ketukan |
 | **Pencegahan data tidak wajar** | Hasil kritis **mencegah** penyimpanan, sesuai konsep | Tombol simpan nonaktif dengan pesan "Angka tidak wajar — perbaiki dulu untuk melanjutkan". Hasil peringatan (amber) tetap boleh disimpan dan barisnya diberi tanda "Ditandai anomali" |
 | **Hitung margin otomatis** | Total uang dari pabrik − total uang dibayar ke nelayan pada hari yang sama (rumus konsep) | Margin hari ini di layar Kirim & Beranda, margin hari itu di Riwayat. Peringatan bila harga pabrik di bawah harga beli |
-| **WA Gateway** | Template nota & surat jalan dibuat otomatis | Pratinjau bubble WhatsApp setelah simpan (saat ini mode simulasi) |
+| **Pesan WhatsApp** | Teks nota & surat jalan dibuat otomatis dari template. Belum tersambung ke API WA Gateway | **Nota:** halaman Nota dengan tombol "Kirim gambar" (menu bagikan) dan "Chat WA" (wa.me dengan teks terisi); operator tetap menekan kirim. **Surat jalan:** pratinjau bubble WhatsApp (mode simulasi) |
 
 ## 6. Alur Pengguna (Skenario Konsep)
 
 1. Perahu Pak Budi sandar. Buka **Timbang**, lalu pilih *Budi Santoso*.
 2. Ketuk *Rajungan Super*, isi harga per kg (mis. Rp 95.000), lalu ketik `85`. Sistem **mencegah** penyimpanan ("Melebihi batas wajar…") dan mengusulkan **8,5 kg**. Ketuk usulan tersebut, lalu *Simpan timbangan ke-1*. Saat ditanya "Ada timbangan lagi?", pilih *Ya* untuk keranjang berikutnya, lalu *Tidak, selesai*. Nota menjumlahkan semua timbangan.
 3. Nyalakan *Sisihkan ke tabungan*, pilih **Rp 100 rb**.
-4. *Simpan & kirim nota WA*. Pratinjau pesan muncul: Nota / Masuk Tabungan / Tunai Diterima / Saldo (Rp 1.500.000, sesuai contoh di konsep).
+4. *Simpan & kirim nota WA*. Halaman Nota terbuka. Tekan *Kirim gambar* atau *Chat WA* untuk mengirim nota beserta teks: Nota / Masuk Tabungan / Tunai Diterima / Saldo (Rp 1.500.000, sesuai contoh di konsep).
 5. Sore hari, buka **Kirim**, isi harga pabrik, dan margin langsung terlihat. Lalu *Buat surat jalan & kirim WA* ke Cak Rofik.
 
 ## 7. Checklist Pre-Delivery (`ui-ux-pro-max/references/pro-rules.md`)
