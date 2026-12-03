@@ -40,7 +40,7 @@ class _BackupScreenState extends State<BackupScreen> {
       final now = DateTime.now();
       String two(int v) => v.toString().padLeft(2, '0');
       final name =
-          'Backup_Pengepul_${now.year}${two(now.month)}${two(now.day)}'
+          'Backup_${app.profile.fileSlug}_${now.year}${two(now.month)}${two(now.day)}'
           '_${two(now.hour)}${two(now.minute)}.json';
       await SharePlus.instance.share(
         ShareParams(
@@ -52,7 +52,7 @@ class _BackupScreenState extends State<BackupScreen> {
             ),
           ],
           fileNameOverrides: [name],
-          subject: 'Backup data pengepul ${formatDate(now)}',
+          subject: 'Backup data ${app.profile.name} ${formatDate(now)}',
           text:
               'Backup data aplikasi pengepul. Simpan file ini, '
               'misalnya di Google Drive.',
@@ -235,7 +235,7 @@ class _BackupScreenState extends State<BackupScreen> {
                     'Ketuk "Buat backup & simpan".',
                     'Di menu bagikan, pilih Drive (Google Drive).',
                     'Pilih folder, lalu ketuk Simpan. File bernama '
-                        'Backup_Pengepul_tanggal.json.',
+                        'Backup_namausaha_tanggal.json.',
                     'Untuk memulihkan di HP baru: unduh file itu dari Drive, '
                         'lalu ketuk "Pulihkan dari file backup".',
                   ].indexed)

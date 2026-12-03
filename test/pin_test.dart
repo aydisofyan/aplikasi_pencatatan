@@ -80,7 +80,11 @@ void main() {
 
     final app = AppState();
     await tester.pumpWidget(PosPengepulApp(state: app));
-    await tester.tap(find.byTooltip('Keamanan & backup'));
+    await tester.tap(find.byTooltip('Profil'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Kunci PIN'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kunci PIN'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kunci aplikasi dengan PIN'));
     await tester.pumpAndSettle();

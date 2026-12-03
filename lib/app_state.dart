@@ -142,6 +142,12 @@ class AppState extends ChangeNotifier {
     final s = data.settings;
     themeMode = ThemeMode.values.asNameMap()[s['theme']] ?? ThemeMode.system;
     lastBackupAt = DateTime.tryParse(s['backup.last'] ?? '');
+    profile = BusinessProfile(
+      name: s['biz.name'] ?? BusinessProfile.defaultName,
+      owner: s['biz.owner'] ?? '',
+      address: s['biz.address'] ?? '',
+      phone: s['biz.phone'] ?? '',
+    );
     _pinSalt = s['pin.salt'];
     _pinHash = s['pin.hash'];
     locked = hasPin;
@@ -282,9 +288,28 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
-  void toggleTheme(Brightness current) {
-    themeMode = current == Brightness.dark ? ThemeMode.light : ThemeMode.dark;
-    _persist((db) => db.setSetting('theme', themeMode.name));
+  void toggleTheme(Brightness current) => setThemeMode(
+    current == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
+  );
+
+  void setThemeMode(ThemeMode mode) {
+    themeMode = mode;
+    _persist((db) => db.setSetting('theme', mode.name));
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------- Profil usaha
+  /// Identitas usaha, dipakai di Beranda, pesan WA, dan nama file.
+  BusinessProfile profile = const BusinessProfile();
+
+  void setProfile(BusinessProfile p) {
+    profile = p;
+    _persist((db) async {
+      await db.setSetting('biz.name', p.name);
+      await db.setSetting('biz.owner', p.owner);
+      await db.setSetting('biz.address', p.address);
+      await db.setSetting('biz.phone', p.phone);
+    });
     notifyListeners();
   }
 
@@ -594,7 +619,7 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------- Template WA Gateway
   String inboundMessage(InboundTx t) {
     final b = StringBuffer()
-      ..writeln('*NOTA SETORAN — PENGEPUL KADUARA BARAT*')
+      ..writeln('*NOTA SETORAN — ${profile.name.toUpperCase()}*')
       ..writeln('${t.id} · ${formatDateTime(t.date)}')
       ..writeln()
       ..writeln('Yth. ${t.fisher.name} (${t.fisher.boat})');
@@ -622,7 +647,7 @@ class AppState extends ChangeNotifier {
 
   String shipmentMessage(Shipment s) {
     final b = StringBuffer()
-      ..writeln('*SURAT JALAN KADUARA BARAT*')
+      ..writeln('*SURAT JALAN — ${profile.name.toUpperCase()}*')
       ..writeln('${s.id} · ${formatDateTime(s.date)}')
       ..writeln()
       ..writeln('Dikirim:');
@@ -834,6 +859,39 @@ class AppState extends ChangeNotifier {
       );
     }
   }
+}
+
+/// Identitas usaha pengepul.
+class BusinessProfile {
+  static const defaultName = 'Pengepul Kaduara Barat';
+
+  final String name;
+  final String owner;
+  final String address;
+  final String phone;
+
+  const BusinessProfile({
+    this.name = defaultName,
+    this.owner = '',
+    this.address = '',
+    this.phone = '',
+  });
+
+  /// Inisial untuk avatar, mis. "Pengepul Kaduara Barat" → "KB".
+  String get initials {
+    final words = name
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty && w.toLowerCase() != 'pengepul')
+        .toList();
+    final source = words.isEmpty ? name.split(' ') : words;
+    return source.take(2).map((w) => w[0].toUpperCase()).join();
+  }
+
+  /// Versi aman untuk nama file, mis. "Pengepul_Kaduara_Barat".
+  String get fileSlug => name
+      .trim()
+      .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
 }
 
 /// Ringkasan isi file backup.

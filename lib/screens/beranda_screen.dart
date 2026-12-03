@@ -6,8 +6,8 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/day_bar.dart';
 import 'backup_screen.dart';
-import 'keamanan_screen.dart';
 import 'keuangan_screen.dart';
+import 'profil_screen.dart';
 
 class BerandaScreen extends StatelessWidget {
   final ValueChanged<int> onNavigate;
@@ -65,7 +65,7 @@ class BerandaScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Pengepul Kaduara Barat',
+                        app.profile.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge?.copyWith(
@@ -75,20 +75,6 @@ class BerandaScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton.filledTonal(
-                  tooltip: 'Keamanan & backup',
-                  style: IconButton.styleFrom(
-                    backgroundColor: cs.surface,
-                    side: BorderSide(color: cs.outlineVariant),
-                  ),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const KeamananScreen()),
-                  ),
-                  icon: Icon(
-                    app.hasPin ? Icons.lock_rounded : Icons.lock_open_rounded,
-                  ),
-                ),
-                const SizedBox(width: 6),
                 IconButton.filledTonal(
                   tooltip: theme.brightness == Brightness.dark
                       ? 'Ganti ke mode terang'
@@ -102,6 +88,47 @@ class BerandaScreen extends StatelessWidget {
                     theme.brightness == Brightness.dark
                         ? Icons.light_mode_rounded
                         : Icons.dark_mode_rounded,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Semantics(
+                  button: true,
+                  label: 'Profil',
+                  child: Tooltip(
+                    message: 'Profil',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const ProfilScreen()),
+                      ),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const ProfileAvatar(size: 46),
+                          if (app.hasPin)
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: status.success,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: theme.scaffoldBackgroundColor,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.lock_rounded,
+                                  size: 10,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],

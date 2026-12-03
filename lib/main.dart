@@ -59,7 +59,7 @@ class _PosPengepulAppState extends State<PosPengepulApp> {
       state: _state,
       child: Builder(
         builder: (context) => MaterialApp(
-          title: 'Pengepul Kaduara Barat',
+          title: AppScope.of(context).profile.name,
           debugShowCheckedModeBanner: false,
           // Bahasa Indonesia untuk kalender, tombol bawaan, dll.
           locale: const Locale('id', 'ID'),

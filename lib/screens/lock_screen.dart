@@ -99,7 +99,7 @@ class _LockScreenState extends State<LockScreen> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'Pengepul Kaduara Barat',
+                    AppScope.of(context).profile.name,
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.85),
                       fontWeight: FontWeight.w600,
