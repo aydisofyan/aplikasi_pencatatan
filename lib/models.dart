@@ -109,14 +109,25 @@ class InboundTx {
   final int savingsDeposit;
   final int balanceAfter;
 
-  const InboundTx({
+  /// Diisi saat nota dibatalkan. Nota batal tidak dihapus: tetap tampil
+  /// di riwayat sebagai jejak, tapi tidak dihitung di stok dan laporan.
+  DateTime? voidedAt;
+  String? voidReason;
+  String? replacedBy; // Nomor nota pengganti bila dibatalkan karena koreksi
+
+  InboundTx({
     required this.id,
     required this.fisher,
     required this.date,
     required this.lines,
     required this.savingsDeposit,
     required this.balanceAfter,
+    this.voidedAt,
+    this.voidReason,
+    this.replacedBy,
   });
+
+  bool get isVoided => voidedAt != null;
 
   int get total => lines.fold(0, (s, l) => s + l.subtotal);
   int get cash => total - savingsDeposit;

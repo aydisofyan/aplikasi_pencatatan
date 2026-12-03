@@ -6,6 +6,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/excel_export_sheet.dart';
+import '../widgets/nota_actions.dart';
 import '../widgets/wa_preview_sheet.dart';
 import 'nota_page.dart';
 
@@ -23,10 +24,10 @@ class _RiwayatScreenState extends State<RiwayatScreen> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final dated = _tab == 0
-        ? [
-            for (final t in app.inbounds)
+        ? ([
+            for (final t in [...app.inbounds, ...app.voidedInbounds])
               (date: t.date, child: _InboundTile(tx: t)),
-          ]
+          ]..sort((a, b) => b.date.compareTo(a.date)))
         : [
             for (final s in app.shipments)
               (date: s.date, child: _ShipmentTile(s: s)),
@@ -105,85 +106,141 @@ class _InboundTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = context.status;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        shape: const Border(),
-        leading: FisherAvatar(tx.fisher, radius: 20),
-        title: Text(
-          tx.fisher.name,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(
-          '${formatTime(tx.date)} · ${tx.weighCount}x timbang · ${formatKg(tx.totalKg)}',
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              formatRupiah(tx.total),
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontFeatures: tabular,
-              ),
-            ),
-            if (tx.savingsDeposit > 0)
-              Text(
-                '+${formatRupiahShort(tx.savingsDeposit)} tabungan',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: status.success,
-                  fontWeight: FontWeight.w600,
+    final cs = Theme.of(context).colorScheme;
+    final voided = tx.isVoided;
+    final source = AppScope.read(context).correctionSource(tx);
+    return Opacity(
+      opacity: voided ? 0.6 : 1,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          shape: const Border(),
+          leading: FisherAvatar(tx.fisher, radius: 20),
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  tx.fisher.name,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    decoration: voided ? TextDecoration.lineThrough : null,
+                  ),
                 ),
               ),
-          ],
-        ),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        children: [
-          const Divider(),
-          for (final l in tx.lines)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  if (l.flagged)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Tooltip(
-                        message: 'Ditandai deteksi anomali',
-                        child: Icon(
-                          Icons.warning_amber_rounded,
-                          size: 18,
-                          color: status.warning,
+              if (voided) ...[
+                const SizedBox(width: 6),
+                Pill(
+                  'Dibatalkan',
+                  background: status.dangerContainer,
+                  foreground: status.onDangerContainer,
+                ),
+              ] else if (source != null) ...[
+                const SizedBox(width: 6),
+                Pill(
+                  'Koreksi',
+                  background: status.warningContainer,
+                  foreground: status.onWarningContainer,
+                ),
+              ],
+            ],
+          ),
+          subtitle: Text(
+            voided
+                ? '${tx.id} · ${tx.voidReason}'
+                      '${tx.replacedBy == null ? '' : ' → ${tx.replacedBy}'}'
+                : '${formatTime(tx.date)} · ${tx.weighCount}x timbang · ${formatKg(tx.totalKg)}',
+          ),
+          trailing: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                formatRupiah(tx.total),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: tabular,
+                ),
+              ),
+              if (tx.savingsDeposit > 0)
+                Text(
+                  '+${formatRupiahShort(tx.savingsDeposit)} tabungan',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: status.success,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          children: [
+            const Divider(),
+            for (final l in tx.lines)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    if (l.flagged)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Tooltip(
+                          message: 'Ditandai deteksi anomali',
+                          child: Icon(
+                            Icons.warning_amber_rounded,
+                            size: 18,
+                            color: status.warning,
+                          ),
                         ),
                       ),
+                    Expanded(
+                      child: Text(
+                        '${l.commodity.name} · ${l.count}x = ${formatKg(l.kg)} × ${formatRupiah(l.price)}',
+                      ),
                     ),
-                  Expanded(
-                    child: Text(
-                      '${l.commodity.name} · ${l.count}x = ${formatKg(l.kg)} × ${formatRupiah(l.price)}',
+                    Text(
+                      formatRupiah(l.subtotal),
+                      style: const TextStyle(fontFeatures: tabular),
                     ),
+                  ],
+                ),
+              ),
+            const Divider(),
+            InfoRow('Masuk tabungan', formatRupiah(tx.savingsDeposit)),
+            InfoRow('Tunai diterima', formatRupiah(tx.cash), emphasize: true),
+            if (voided)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Dibatalkan ${formatDateTime(tx.voidedAt!)} · ${tx.voidReason}'
+                  '${tx.replacedBy == null ? '' : '. Diganti nota ${tx.replacedBy}.'}',
+                  style: TextStyle(color: cs.error, fontSize: 13),
+                ),
+              )
+            else ...[
+              if (source != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Koreksi dari nota ${source.id} (dibatalkan)',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
                   ),
-                  Text(
-                    formatRupiah(l.subtotal),
-                    style: const TextStyle(fontFeatures: tabular),
+                ),
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push(MaterialPageRoute(builder: (_) => NotaPage(tx: tx))),
+                    icon: const Icon(Icons.receipt_long_rounded),
+                    label: const Text('Lihat & kirim nota'),
                   ),
+                  const Spacer(),
+                  NotaMenuButton(tx: tx),
                 ],
               ),
-            ),
-          const Divider(),
-          InfoRow('Masuk tabungan', formatRupiah(tx.savingsDeposit)),
-          InfoRow('Tunai diterima', formatRupiah(tx.cash), emphasize: true),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => NotaPage(tx: tx))),
-              icon: const Icon(Icons.receipt_long_rounded),
-              label: const Text('Lihat & kirim nota'),
-            ),
-          ),
-        ],
+            ],
+          ],
+        ),
       ),
     );
   }

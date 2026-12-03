@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/nota_actions.dart';
 import '../widgets/nota_image.dart';
 
 /// Pratinjau nota (gambar sesuai template) + kirim sebagai gambar & chat.
@@ -100,6 +101,13 @@ class _NotaPageState extends State<NotaPage> {
       appBar: AppBar(
         title: Text('Nota ${tx.id}'),
         actions: [
+          if (!tx.isVoided)
+            NotaMenuButton(
+              tx: tx,
+              onVoided: () {
+                if (mounted) setState(() {});
+              },
+            ),
           if (widget.justSaved)
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -113,6 +121,24 @@ class _NotaPageState extends State<NotaPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
               children: [
+                if (tx.isVoided)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: status.dangerContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Nota ini DIBATALKAN (${tx.voidReason})'
+                      '${tx.replacedBy == null ? '' : ', diganti nota ${tx.replacedBy}'}. '
+                      'Jangan dikirim ke nelayan.',
+                      style: TextStyle(
+                        color: status.onDangerContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 if (widget.justSaved)
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -208,7 +234,7 @@ class _NotaPageState extends State<NotaPage> {
                     Expanded(
                       flex: 2,
                       child: OutlinedButton.icon(
-                        onPressed: _openChat,
+                        onPressed: tx.isVoided ? null : _openChat,
                         icon: const Icon(Icons.chat_outlined),
                         label: const Text('Chat WA'),
                       ),
@@ -217,7 +243,7 @@ class _NotaPageState extends State<NotaPage> {
                     Expanded(
                       flex: 3,
                       child: FilledButton.icon(
-                        onPressed: _busy ? null : _shareImage,
+                        onPressed: _busy || tx.isVoided ? null : _shareImage,
                         icon: _busy
                             ? const SizedBox.square(
                                 dimension: 18,

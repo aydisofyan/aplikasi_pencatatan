@@ -64,7 +64,12 @@ class AppState extends ChangeNotifier {
   final factories = [..._defaultFactories];
 
   final fishers = <Fisher>[];
+
+  /// Nota aktif (yang dihitung di stok dan laporan).
   final inbounds = <InboundTx>[];
+
+  /// Nota yang dibatalkan, disimpan sebagai jejak di riwayat.
+  final voidedInbounds = <InboundTx>[];
   final shipments = <Shipment>[];
   final ledger = <SavingsEntry>[];
 
@@ -123,7 +128,8 @@ class AppState extends ChangeNotifier {
 
   void _restore(StoredData data) {
     fishers.addAll(data.fishers);
-    inbounds.addAll(data.inbounds);
+    inbounds.addAll(data.inbounds.where((t) => !t.isVoided));
+    voidedInbounds.addAll(data.inbounds.where((t) => t.isVoided));
     shipments.addAll(data.shipments);
     ledger.addAll(data.ledger);
 
@@ -221,6 +227,7 @@ class AppState extends ChangeNotifier {
     await db.importData(backup.data);
     fishers.clear();
     inbounds.clear();
+    voidedInbounds.clear();
     shipments.clear();
     ledger.clear();
     _stockKg.clear();
@@ -513,11 +520,124 @@ class AppState extends ChangeNotifier {
   int get totalSavings => fishers.fold(0, (s, f) => s + f.savings);
 
   /// Perhitungan laporan keuangan (hari, bulan, tahun).
-  FinanceCalculator get finance => FinanceCalculator(
-    inbounds: inbounds,
-    shipments: shipments,
-    ledger: ledger,
-  );
+  FinanceCalculator get finance {
+    // Setoran tabungan dari nota batal beserta pembaliknya tidak dihitung.
+    final voided = {for (final t in voidedInbounds) t.id};
+    bool fromVoided(SavingsEntry e) {
+      final parts = e.note.split(' ');
+      return parts.length == 3 &&
+          (e.note.startsWith('Potong nota ') ||
+              e.note.startsWith('Batal nota ')) &&
+          voided.contains(parts.last);
+    }
+
+    return FinanceCalculator(
+      inbounds: inbounds,
+      shipments: shipments,
+      ledger: ledger.where((e) => !fromVoided(e)).toList(),
+    );
+  }
+
+  // ------------------------------------------------- Batal & koreksi nota
+  static const voidReasons = [
+    'Salah timbang',
+    'Salah harga',
+    'Salah nelayan',
+    'Nota dobel',
+    'Nelayan batal setor',
+  ];
+
+  /// Nota batal yang digantikan oleh [tx] (bila [tx] hasil koreksi).
+  InboundTx? correctionSource(InboundTx tx) {
+    for (final v in voidedInbounds) {
+      if (v.replacedBy == tx.id) return v;
+    }
+    return null;
+  }
+
+  /// Alasan nota tidak bisa dibatalkan / dikoreksi, atau null bila bisa.
+  /// Stok tidak boleh minus (barang sudah dikirim ke pabrik) dan tabungan
+  /// nelayan tidak boleh minus (setoran tabungan sudah ditarik).
+  String? changeBlocker(
+    InboundTx old, {
+    Fisher? newFisher,
+    List<InboundLine> newLines = const [],
+    int newDeposit = 0,
+  }) {
+    final delta = <Commodity, double>{};
+    for (final l in old.lines) {
+      delta[l.commodity] = (delta[l.commodity] ?? 0) - l.kg;
+    }
+    for (final l in newLines) {
+      delta[l.commodity] = (delta[l.commodity] ?? 0) + l.kg;
+    }
+    for (final e in delta.entries) {
+      if (stockOf(e.key) + e.value < -0.001) {
+        return 'Stok ${e.key.name} tinggal ${formatKg(stockOf(e.key))}, '
+            'sebagian sudah dikirim ke pabrik.';
+      }
+    }
+    final sameFisher = newFisher == null || newFisher == old.fisher;
+    final oldFisherAfter =
+        old.fisher.savings - old.savingsDeposit + (sameFisher ? newDeposit : 0);
+    if (oldFisherAfter < 0) {
+      return 'Tabungan ${old.fisher.name} tinggal '
+          '${formatRupiah(old.fisher.savings)}, sudah ada yang ditarik.';
+    }
+    return null;
+  }
+
+  /// Batalkan nota: stok dan tabungan dikembalikan, nota tetap tercatat
+  /// sebagai "dibatalkan" beserta alasannya.
+  void voidInbound(InboundTx tx, String reason, {String? replacedBy}) {
+    if (tx.isVoided || !inbounds.contains(tx)) return;
+    for (final l in tx.lines) {
+      final id = l.commodity.id;
+      final remaining = stockOf(l.commodity) - l.kg;
+      _stockKg[id] = remaining < 0.001 ? 0 : remaining;
+      final value = (_stockValue[id] ?? 0) - l.subtotal;
+      _stockValue[id] = remaining < 0.001 || value < 0 ? 0 : value;
+    }
+    SavingsEntry? reversal;
+    if (tx.savingsDeposit > 0) {
+      tx.fisher.savings -= tx.savingsDeposit;
+      reversal = SavingsEntry(
+        fisher: tx.fisher,
+        date: DateTime.now(),
+        amount: tx.savingsDeposit,
+        type: LedgerType.withdrawal,
+        balanceAfter: tx.fisher.savings,
+        note: 'Batal nota ${tx.id}',
+      );
+      _insertByDate(ledger, reversal, (e) => e.date);
+    }
+    tx
+      ..voidedAt = DateTime.now()
+      ..voidReason = reason
+      ..replacedBy = replacedBy;
+    inbounds.remove(tx);
+    _insertByDate(voidedInbounds, tx, (t) => t.date);
+    _persist((db) => db.voidInbound(tx, reversal: reversal));
+    notifyListeners();
+  }
+
+  /// Koreksi nota: buat nota baru (tanggal tetap seperti nota lama), lalu
+  /// batalkan nota lama dengan keterangan "diganti nota baru".
+  InboundTx replaceInbound(
+    InboundTx old, {
+    required Fisher fisher,
+    required List<InboundLine> lines,
+    required int savingsDeposit,
+  }) {
+    final fresh = addInbound(
+      fisher: fisher,
+      lines: lines,
+      savingsDeposit: savingsDeposit,
+      at: old.date,
+    );
+    voidInbound(old, 'Dikoreksi', replacedBy: fresh.id);
+    return fresh;
+  }
 
   // ------------------------------------------------------ Deteksi anomali
   /// "Sistem cerdas" di proses timbang: membandingkan berat input dengan
@@ -745,7 +865,12 @@ class AppState extends ChangeNotifier {
   String inboundMessage(InboundTx t) {
     final b = StringBuffer()
       ..writeln('*NOTA SETORAN — ${profile.name.toUpperCase()}*')
-      ..writeln('${t.id} · ${formatDateTime(t.date)}')
+      ..writeln('${t.id} · ${formatDateTime(t.date)}');
+    final source = correctionSource(t);
+    if (source != null) {
+      b.writeln('_Koreksi dari nota ${source.id} (nota lama dibatalkan)_');
+    }
+    b
       ..writeln()
       ..writeln('Yth. ${t.fisher.name} (${t.fisher.boat})');
     for (final l in t.lines) {

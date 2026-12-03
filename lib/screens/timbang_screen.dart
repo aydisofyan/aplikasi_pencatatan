@@ -17,9 +17,13 @@ import 'timbang_sesi_page.dart';
 /// per kg yang diisi sendiri (numpad + deteksi anomali) → nota dijumlah
 /// → potong tabungan → simpan & kirim nota WA.
 class TimbangScreen extends StatefulWidget {
-  final VoidCallback onDone;
+  final VoidCallback? onDone;
 
-  const TimbangScreen({super.key, required this.onDone});
+  /// Bila diisi, layar dipakai untuk mengoreksi nota ini: isinya dimuat,
+  /// dan saat disimpan nota lama dibatalkan lalu diganti nota baru.
+  final InboundTx? editing;
+
+  const TimbangScreen({super.key, this.onDone, this.editing});
 
   @override
   State<TimbangScreen> createState() => _TimbangScreenState();
@@ -35,6 +39,18 @@ class _TimbangScreenState extends State<TimbangScreen> {
   int get _weighCount => _lines.fold(0, (s, l) => s + l.count);
   double get _totalKg => _lines.fold(0.0, (s, l) => s + l.kg);
   int get _effectiveDeposit => _saveToSavings ? math.min(_deposit, _total) : 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.editing;
+    if (e != null) {
+      _fisher = e.fisher;
+      _lines.addAll(e.lines);
+      _saveToSavings = e.savingsDeposit > 0;
+      _deposit = e.savingsDeposit;
+    }
+  }
 
   Future<void> _pickFisher() async {
     final f = await showFisherPicker(context);
@@ -111,6 +127,31 @@ class _TimbangScreenState extends State<TimbangScreen> {
   Future<void> _save() async {
     final app = AppScope.read(context);
     final fisher = _fisher!;
+    final old = widget.editing;
+    if (old != null) {
+      final blocker = app.changeBlocker(
+        old,
+        newFisher: fisher,
+        newLines: _lines,
+        newDeposit: _effectiveDeposit,
+      );
+      if (blocker != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Koreksi tidak bisa disimpan. $blocker')),
+        );
+        return;
+      }
+      final fresh = app.replaceInbound(
+        old,
+        fisher: fisher,
+        lines: List.of(_lines),
+        savingsDeposit: _effectiveDeposit,
+      );
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => NotaPage(tx: fresh, justSaved: true)),
+      );
+      return;
+    }
     final tx = app.addInbound(
       fisher: fisher,
       lines: List.of(_lines),
@@ -120,7 +161,7 @@ class _TimbangScreenState extends State<TimbangScreen> {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => NotaPage(tx: tx, justSaved: true)),
     );
-    if (mounted) widget.onDone();
+    if (mounted) widget.onDone?.call();
   }
 
   @override
@@ -131,7 +172,11 @@ class _TimbangScreenState extends State<TimbangScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Timbang Setoran'),
+        title: Text(
+          widget.editing == null
+              ? 'Timbang Setoran'
+              : 'Koreksi ${widget.editing!.id}',
+        ),
         actions: [
           if (_lines.isNotEmpty || _fisher != null)
             IconButton(
@@ -147,7 +192,34 @@ class _TimbangScreenState extends State<TimbangScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
               children: [
-                const DayBar(),
+                if (widget.editing == null)
+                  const DayBar()
+                else
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: status.warningContainer,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.edit_note_rounded,
+                          color: status.onWarningContainer,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Mengoreksi nota ${widget.editing!.id} '
+                            '(${formatDateTime(widget.editing!.date)}). '
+                            'Saat disimpan, nota lama dibatalkan dan diganti '
+                            'nota baru dengan tanggal yang sama.',
+                            style: TextStyle(color: status.onWarningContainer),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 StepLabel(1, 'Nelayan yang setor', done: _fisher != null),
                 _fisher == null
                     ? OutlinedButton.icon(
@@ -386,6 +458,9 @@ class _TimbangScreenState extends State<TimbangScreen> {
             ),
           ),
           _SummaryBar(
+            saveLabel: widget.editing == null
+                ? 'Simpan & kirim nota WA'
+                : 'Simpan koreksi',
             total: _total,
             deposit: _effectiveDeposit,
             hint: _fisher == null
@@ -513,8 +588,10 @@ class _SummaryBar extends StatelessWidget {
   final int deposit;
   final String? hint;
   final VoidCallback onSave;
+  final String saveLabel;
 
   const _SummaryBar({
+    required this.saveLabel,
     required this.total,
     required this.deposit,
     required this.hint,
@@ -565,7 +642,7 @@ class _SummaryBar extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: hint == null ? onSave : null,
                 icon: const Icon(Icons.send_rounded),
-                label: const Text('Simpan & kirim nota WA'),
+                label: Text(saveLabel),
               ),
             ),
           ],

@@ -11,7 +11,7 @@ import '../models.dart';
 /// menyimpan `commodity_id`-nya.
 class AppDatabase {
   static const fileName = 'pos_pengepul.db';
-  static const _version = 1;
+  static const _version = 2;
 
   final Database db;
 
@@ -30,6 +30,9 @@ class AppDatabase {
         version: _version,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) => _createTables(db),
+        onUpgrade: (db, from, _) async {
+          if (from < 2) await _addVoidColumns(db);
+        },
       ),
     );
     return AppDatabase._(db);
@@ -51,7 +54,10 @@ class AppDatabase {
           fisher_id TEXT NOT NULL REFERENCES fishers(id),
           date INTEGER NOT NULL,
           savings_deposit INTEGER NOT NULL,
-          balance_after INTEGER NOT NULL
+          balance_after INTEGER NOT NULL,
+          void_at INTEGER,
+          void_reason TEXT,
+          replaced_by TEXT
         )''')
       ..execute('''
         CREATE TABLE inbound_lines (
@@ -107,11 +113,18 @@ class AppDatabase {
     await batch.commit(noResult: true);
   }
 
+  /// Versi 2: kolom pembatalan nota.
+  static Future<void> _addVoidColumns(Database db) async {
+    await db.execute('ALTER TABLE inbounds ADD COLUMN void_at INTEGER');
+    await db.execute('ALTER TABLE inbounds ADD COLUMN void_reason TEXT');
+    await db.execute('ALTER TABLE inbounds ADD COLUMN replaced_by TEXT');
+  }
+
   Future<void> close() => db.close();
 
   // ------------------------------------------------------- Backup/pulihkan
   static const backupFormat = 'pos_pengepul-backup';
-  static const backupVersion = 1;
+  static const backupVersion = 2;
 
   /// Urutan tabel induk → anak (penting saat menyisipkan ulang).
   static const _backupTables = [
@@ -225,6 +238,25 @@ class AppDatabase {
         }
         if (deposit != null) {
           await txn.insert('savings_ledger', _ledgerRow(deposit));
+          await _updateSavings(txn, tx.fisher);
+        }
+      });
+
+  /// Tandai nota batal, catat pembalikan tabungan bila ada.
+  Future<void> voidInbound(InboundTx tx, {SavingsEntry? reversal}) =>
+      db.transaction((txn) async {
+        await txn.update(
+          'inbounds',
+          {
+            'void_at': tx.voidedAt!.millisecondsSinceEpoch,
+            'void_reason': tx.voidReason,
+            'replaced_by': tx.replacedBy,
+          },
+          where: 'id = ?',
+          whereArgs: [tx.id],
+        );
+        if (reversal != null) {
+          await txn.insert('savings_ledger', _ledgerRow(reversal));
           await _updateSavings(txn, tx.fisher);
         }
       });
@@ -356,6 +388,9 @@ class AppDatabase {
           lines: inboundLines[r['id']] ?? const [],
           savingsDeposit: r['savings_deposit']! as int,
           balanceAfter: r['balance_after']! as int,
+          voidedAt: r['void_at'] == null ? null : date(r['void_at']),
+          voidReason: r['void_reason'] as String?,
+          replacedBy: r['replaced_by'] as String?,
         ),
     ];
 
