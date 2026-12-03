@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/pin_pad.dart';
+import 'backup_screen.dart';
 
 /// Pengaturan keamanan: aktifkan, ubah, atau matikan kunci PIN.
 class KeamananScreen extends StatelessWidget {
@@ -42,7 +44,7 @@ class KeamananScreen extends StatelessWidget {
     final status = context.status;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Keamanan')),
+      appBar: AppBar(title: const Text('Keamanan & backup')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
         children: [
@@ -110,6 +112,27 @@ class KeamananScreen extends StatelessWidget {
                   ),
                 ],
               ],
+            ),
+          ),
+          const SectionHeader('Backup data'),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                backupOverdue(app)
+                    ? Icons.cloud_off_rounded
+                    : Icons.cloud_done_rounded,
+                color: backupOverdue(app) ? status.warning : status.success,
+              ),
+              title: const Text('Backup & pulihkan'),
+              subtitle: Text(
+                app.lastBackupAt == null
+                    ? 'Belum pernah backup'
+                    : 'Terakhir ${formatDateTime(app.lastBackupAt!)}',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
             ),
           ),
           const SizedBox(height: 16),

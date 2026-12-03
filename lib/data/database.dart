@@ -109,6 +109,85 @@ class AppDatabase {
 
   Future<void> close() => db.close();
 
+  // ------------------------------------------------------- Backup/pulihkan
+  static const backupFormat = 'pos_pengepul-backup';
+  static const backupVersion = 1;
+
+  /// Urutan tabel induk → anak (penting saat menyisipkan ulang).
+  static const _backupTables = [
+    'fishers',
+    'inbounds',
+    'inbound_lines',
+    'weighings',
+    'shipments',
+    'shipment_lines',
+    'savings_ledger',
+    'settings',
+  ];
+
+  /// Pengaturan yang tidak ikut backup: PIN tetap milik HP masing-masing,
+  /// supaya memulihkan backup tidak mengunci aplikasi dengan PIN lama.
+  static bool _skipSetting(Object? key) =>
+      key is String && (key.startsWith('pin.') || key.startsWith('backup.'));
+
+  /// Seluruh isi database sebagai peta yang siap diubah ke JSON.
+  Future<Map<String, Object?>> exportData() async {
+    final tables = <String, Object?>{};
+    for (final t in _backupTables) {
+      final rows = await db.query(t);
+      tables[t] = [
+        for (final r in rows)
+          if (t != 'settings' || !_skipSetting(r['key'])) r,
+      ];
+    }
+    return {
+      'format': backupFormat,
+      'version': backupVersion,
+      'createdAt': DateTime.now().toIso8601String(),
+      'tables': tables,
+    };
+  }
+
+  /// Ganti seluruh isi database dengan isi backup (semua atau tidak sama
+  /// sekali). Melempar [FormatException] bila file bukan backup aplikasi ini.
+  Future<void> importData(Map<String, Object?> data) async {
+    if (data['format'] != backupFormat) {
+      throw const FormatException('Bukan file backup aplikasi ini.');
+    }
+    if ((data['version'] as int? ?? 0) > backupVersion) {
+      throw const FormatException(
+        'Backup dibuat oleh versi aplikasi yang lebih baru.',
+      );
+    }
+    final tables = data['tables'];
+    if (tables is! Map ||
+        _backupTables.any((t) => tables[t] is! List) ||
+        (tables['fishers'] as List).isEmpty) {
+      throw const FormatException('Isi backup tidak lengkap atau rusak.');
+    }
+    await db.transaction((txn) async {
+      // Hapus dari tabel anak ke induk, lalu isi dari induk ke anak.
+      for (final t in _backupTables.reversed) {
+        if (t == 'settings') {
+          final keep = await txn.query('settings');
+          await txn.delete('settings');
+          for (final r in keep.where((r) => _skipSetting(r['key']))) {
+            await txn.insert('settings', r);
+          }
+        } else {
+          await txn.delete(t);
+        }
+      }
+      for (final t in _backupTables) {
+        for (final row in tables[t] as List) {
+          final r = Map<String, Object?>.from(row as Map);
+          if (t == 'settings' && _skipSetting(r['key'])) continue;
+          await txn.insert(t, r);
+        }
+      }
+    });
+  }
+
   Future<bool> get isEmpty async =>
       Sqflite.firstIntValue(
         await db.rawQuery('SELECT COUNT(*) FROM fishers'),

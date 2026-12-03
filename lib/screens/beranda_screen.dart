@@ -5,6 +5,7 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/day_bar.dart';
+import 'backup_screen.dart';
 import 'keamanan_screen.dart';
 import 'keuangan_screen.dart';
 
@@ -75,7 +76,7 @@ class BerandaScreen extends StatelessWidget {
                   ),
                 ),
                 IconButton.filledTonal(
-                  tooltip: 'Keamanan & kunci PIN',
+                  tooltip: 'Keamanan & backup',
                   style: IconButton.styleFrom(
                     backgroundColor: cs.surface,
                     side: BorderSide(color: cs.outlineVariant),
@@ -158,6 +159,54 @@ class BerandaScreen extends StatelessWidget {
                 ),
               ),
             ),
+
+            if (backupOverdue(app)) ...[
+              const SizedBox(height: 12),
+              Material(
+                color: status.warningContainer,
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const BackupScreen()),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.cloud_off_rounded,
+                          color: status.onWarningContainer,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            app.lastBackupAt == null
+                                ? 'Data belum pernah dibackup'
+                                : 'Sudah lebih dari seminggu belum backup',
+                            style: TextStyle(
+                              color: status.onWarningContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Backup',
+                          style: TextStyle(
+                            color: status.onWarningContainer,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: status.onWarningContainer,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
 
             SectionHeader(
               'Stok gudang',

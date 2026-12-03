@@ -65,12 +65,16 @@ class AppState extends ChangeNotifier {
 
   final _stockKg = <String, double>{};
   final _stockValue = <String, double>{};
-  final _history = <String, List<double>>{
-    // Riwayat berat setoran 30 hari terakhir — dasar statistik deteksi anomali.
+  // Riwayat berat setoran awal — dasar statistik deteksi anomali, lalu
+  // ditambah setiap timbangan baru.
+  static const _baseHistory = <String, List<double>>{
     'rjA': [6.5, 8.2, 7.0, 9.4, 5.8, 10.1, 7.6, 8.8, 6.9, 9.0, 7.3, 8.5],
     'rjB': [4.2, 5.5, 3.8, 6.1, 4.9, 5.2, 4.4, 6.6, 5.0, 3.9],
     'trN': [22, 30, 18.5, 26, 35, 24, 28.5, 20, 31, 27],
     'trJ': [40, 55, 38, 47, 60, 52, 44, 49, 58, 41],
+  };
+  final _history = {
+    for (final e in _baseHistory.entries) e.key: [...e.value],
   };
   final _lastPrice = <String, int>{};
   int _seq = 1040;
@@ -137,6 +141,7 @@ class AppState extends ChangeNotifier {
 
     final s = data.settings;
     themeMode = ThemeMode.values.asNameMap()[s['theme']] ?? ThemeMode.system;
+    lastBackupAt = DateTime.tryParse(s['backup.last'] ?? '');
     _pinSalt = s['pin.salt'];
     _pinHash = s['pin.hash'];
     locked = hasPin;
@@ -151,6 +156,73 @@ class AppState extends ChangeNotifier {
       final n = int.tryParse(id.split('-').last);
       if (n != null && n >= _seq) _seq = n + 1;
     }
+  }
+
+  // ------------------------------------------------------ Backup/pulihkan
+  /// Waktu backup terakhir dibuat di HP ini (null = belum pernah).
+  DateTime? lastBackupAt;
+
+  AppDatabase get _requireDb =>
+      _db ?? (throw StateError('Penyimpanan belum siap.'));
+
+  /// Isi seluruh data sebagai teks JSON untuk disimpan ke Drive/WA/email.
+  Future<String> createBackup() async {
+    final db = _requireDb;
+    await flush();
+    final json = jsonEncode(await db.exportData());
+    final now = DateTime.now();
+    lastBackupAt = now;
+    _persist((db) => db.setSetting('backup.last', now.toIso8601String()));
+    notifyListeners();
+    return json;
+  }
+
+  /// Baca ringkasan file backup untuk ditampilkan sebelum dipulihkan.
+  /// Melempar [FormatException] bila bukan file backup yang valid.
+  static BackupInfo readBackupInfo(String json) {
+    final Object? data;
+    try {
+      data = jsonDecode(json);
+    } on FormatException {
+      throw const FormatException('File tidak bisa dibaca sebagai backup.');
+    }
+    if (data is! Map<String, Object?> ||
+        data['format'] != AppDatabase.backupFormat ||
+        data['tables'] is! Map) {
+      throw const FormatException('Bukan file backup aplikasi ini.');
+    }
+    final tables = data['tables']! as Map;
+    int count(String t) => tables[t] is List ? (tables[t] as List).length : 0;
+    return BackupInfo(
+      createdAt: DateTime.tryParse(data['createdAt'] as String? ?? ''),
+      fishers: count('fishers'),
+      inbounds: count('inbounds'),
+      shipments: count('shipments'),
+      data: data,
+    );
+  }
+
+  /// Ganti seluruh data dengan isi backup, lalu muat ulang tampilan.
+  Future<void> restoreBackup(BackupInfo backup) async {
+    final db = _requireDb;
+    await flush();
+    await db.importData(backup.data);
+    fishers.clear();
+    inbounds.clear();
+    shipments.clear();
+    ledger.clear();
+    _stockKg.clear();
+    _stockValue.clear();
+    _lastPrice.clear();
+    _history
+      ..clear()
+      ..addAll({
+        for (final e in _baseHistory.entries) e.key: [...e.value],
+      });
+    _seq = 1040;
+    _restore(await db.loadAll(commodities));
+    locked = false; // Pemulihan dilakukan saat aplikasi sedang terbuka.
+    notifyListeners();
   }
 
   // ------------------------------------------------------------ Kunci PIN
@@ -762,6 +834,23 @@ class AppState extends ChangeNotifier {
       );
     }
   }
+}
+
+/// Ringkasan isi file backup.
+class BackupInfo {
+  final DateTime? createdAt;
+  final int fishers;
+  final int inbounds;
+  final int shipments;
+  final Map<String, Object?> data;
+
+  const BackupInfo({
+    required this.createdAt,
+    required this.fishers,
+    required this.inbounds,
+    required this.shipments,
+    required this.data,
+  });
 }
 
 /// Menyediakan [AppState] ke seluruh widget tree.
