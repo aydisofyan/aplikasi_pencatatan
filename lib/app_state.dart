@@ -99,17 +99,47 @@ class AppState extends ChangeNotifier {
   }
 
   /// Buka state yang tersimpan di database. Pada pemakaian pertama
-  /// database masih kosong, jadi diisi data contoh lebih dulu.
-  static Future<AppState> open(AppDatabase db) async {
+  /// (baru di-install) data masih kosong dan [needsSetup] bernilai true,
+  /// sehingga layar sambutan tampil. [demo] langsung mengisi data contoh
+  /// (dipakai test).
+  static Future<AppState> open(AppDatabase db, {bool demo = false}) async {
     final app = AppState(seed: false).._db = db;
-    if (await db.isEmpty) {
-      app._seed();
+    final settings = await db.loadSettings();
+    if (await db.isEmpty && settings['setup.done'] == null) {
+      if (demo) {
+        app.completeSetup(demo: true);
+      } else {
+        app.needsSetup = true;
+      }
     } else {
-      app._applyMaster(await db.loadSettings());
+      app._applyMaster(settings);
       app._restore(await db.loadAll(app.commodities));
     }
     await app.flush();
     return app;
+  }
+
+  /// true = aplikasi baru di-install dan belum melewati layar sambutan.
+  bool needsSetup = false;
+
+  /// Selesaikan layar sambutan. [demo] mengisi data contoh untuk mencoba;
+  /// selain itu aplikasi mulai kosong (hanya daftar komoditas umum).
+  void completeSetup({BusinessProfile? profile, bool demo = false}) {
+    if (demo) {
+      _seed();
+    } else {
+      drivers.clear();
+      factories.clear();
+    }
+    _persistMaster();
+    if (profile != null) setProfile(profile);
+    markSetupDone();
+  }
+
+  void markSetupDone() {
+    needsSetup = false;
+    _persist((db) => db.setSetting('setup.done', '1'));
+    notifyListeners();
   }
 
   /// Tunggu semua penulisan ke database selesai.

@@ -14,7 +14,7 @@ void main() {
 
   test('data tetap ada setelah aplikasi dibuka ulang', () async {
     final db = await openMemoryDb();
-    final first = await AppState.open(db);
+    final first = await AppState.open(db, demo: true);
     expect(first.fishers, hasLength(6)); // database kosong → diisi data contoh
 
     final budi = first.fishers.firstWhere((f) => f.name == 'Budi Santoso');
@@ -37,7 +37,7 @@ void main() {
     await first.flush();
 
     // "Buka ulang": state baru yang hanya membaca dari database.
-    final second = await AppState.open(db);
+    final second = await AppState.open(db, demo: true);
     expect(second.fishers, hasLength(7));
     expect(second.fishers.last.name, added.name);
     expect(second.inbounds.length, first.inbounds.length);

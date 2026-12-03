@@ -14,7 +14,7 @@ void main() {
       factory: databaseFactoryFfi,
       path: inMemoryDatabasePath,
     );
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     expect(app.profile.name, BusinessProfile.defaultName);
     expect(app.profile.initials, 'KB');
 
@@ -40,7 +40,7 @@ void main() {
     );
 
     await app.flush();
-    final reopened = await AppState.open(db);
+    final reopened = await AppState.open(db, demo: true);
     expect(reopened.profile.name, 'UD Mina Barokah');
     expect(reopened.profile.owner, 'Pak Aydi');
     expect(reopened.profile.phone, '0812-3456-7890');

@@ -23,15 +23,7 @@ class _NelayanScreenState extends State<NelayanScreen> {
     super.dispose();
   }
 
-  Future<void> _add() async {
-    final app = AppScope.read(context);
-    final data = await showDialog<({String name, String boat, String phone})>(
-      context: context,
-      builder: (_) => const _AddFisherDialog(),
-    );
-    if (data == null) return;
-    app.addFisher(name: data.name, boat: data.boat, phone: data.phone);
-  }
+  Future<void> _add() => addFisherFlow(context);
 
   @override
   Widget build(BuildContext context) {
@@ -122,11 +114,17 @@ class _NelayanScreenState extends State<NelayanScreen> {
           ),
           const SizedBox(height: 12),
           if (list.isEmpty)
-            const EmptyState(
-              icon: Icons.person_off_rounded,
-              title: 'Tidak ditemukan',
-              message: 'Coba kata kunci lain atau tambah nelayan baru.',
-            ),
+            app.fishers.isEmpty
+                ? const EmptyState(
+                    icon: Icons.groups_rounded,
+                    title: 'Belum ada nelayan',
+                    message: 'Ketuk tombol "+ Nelayan" untuk menambahkan.',
+                  )
+                : const EmptyState(
+                    icon: Icons.person_off_rounded,
+                    title: 'Tidak ditemukan',
+                    message: 'Coba kata kunci lain atau tambah nelayan baru.',
+                  ),
           for (final f in list) ...[
             Card(
               clipBehavior: Clip.antiAlias,
@@ -420,6 +418,17 @@ class _MiniStat extends StatelessWidget {
 }
 
 /// Bottom sheet pemilih nelayan (dipakai di layar Timbang).
+/// Dialog tambah nelayan baru. Mengembalikan nelayan yang dibuat.
+Future<Fisher?> addFisherFlow(BuildContext context) async {
+  final app = AppScope.read(context);
+  final data = await showDialog<({String name, String boat, String phone})>(
+    context: context,
+    builder: (_) => const _AddFisherDialog(),
+  );
+  if (data == null) return null;
+  return app.addFisher(name: data.name, boat: data.boat, phone: data.phone);
+}
+
 Future<Fisher?> showFisherPicker(BuildContext context) {
   return showModalBottomSheet<Fisher>(
     context: context,
@@ -466,6 +475,32 @@ class _FisherPickerState extends State<_FisherPicker> {
           Expanded(
             child: ListView(
               children: [
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .primaryContainer,
+                    child: Icon(
+                      Icons.person_add_alt_1_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  title: const Text(
+                    'Tambah nelayan baru',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onTap: () async {
+                    final nav = Navigator.of(context);
+                    final f = await addFisherFlow(context);
+                    if (f != null) nav.pop(f);
+                  },
+                ),
+                if (app.fishers.isEmpty)
+                  const EmptyState(
+                    icon: Icons.groups_rounded,
+                    title: 'Belum ada nelayan',
+                    message: 'Tambahkan nelayan yang setor hari ini.',
+                  ),
                 for (final f in list)
                   ListTile(
                     onTap: () => Navigator.pop(context, f),

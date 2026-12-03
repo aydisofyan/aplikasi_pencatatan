@@ -6,6 +6,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../services/drive_backup.dart';
 import '../widgets/common.dart';
+import 'data_master_screen.dart';
 import '../widgets/day_bar.dart';
 import '../widgets/numpad_sheet.dart';
 import '../widgets/wa_preview_sheet.dart';
@@ -192,6 +193,16 @@ class _KirimScreenState extends State<KirimScreen> {
                                 selected: (_driver ?? app.drivers.first) == d,
                                 onSelected: (_) => setState(() => _driver = d),
                               ),
+                            ActionChip(
+                              avatar: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Tambah sopir'),
+                              onPressed: () => showNameDialog(
+                                context,
+                                app,
+                                app.drivers,
+                                'Tambah sopir',
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 14),
@@ -211,6 +222,16 @@ class _KirimScreenState extends State<KirimScreen> {
                                     (_factory ?? app.factories.first) == f,
                                 onSelected: (_) => setState(() => _factory = f),
                               ),
+                            ActionChip(
+                              avatar: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Tambah pabrik'),
+                              onPressed: () => showNameDialog(
+                                context,
+                                app,
+                                app.factories,
+                                'Tambah pabrik',
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -263,7 +284,18 @@ class _KirimScreenState extends State<KirimScreen> {
                       ),
                     ),
                   ),
-                  if (unpriced > 0)
+                  if (app.drivers.isEmpty || app.factories.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Tambahkan sopir dan pabrik tujuan dulu',
+                        style: TextStyle(
+                          color: status.warning,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  else if (unpriced > 0)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
@@ -278,7 +310,11 @@ class _KirimScreenState extends State<KirimScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: shipping.isNotEmpty && unpriced == 0
+                      onPressed:
+                          shipping.isNotEmpty &&
+                              unpriced == 0 &&
+                              app.drivers.isNotEmpty &&
+                              app.factories.isNotEmpty
                           ? () => _submit(app, shipping)
                           : null,
                       icon: const Icon(Icons.description_rounded),

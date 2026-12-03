@@ -28,7 +28,7 @@ void main() {
 
   test('batalkan nota mengembalikan stok, tabungan, dan laporan', () async {
     final db = await openDb('a.db');
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     final budi = app.fishers.firstWhere((f) => f.name == 'Budi Santoso');
     final c = app.commodities.firstWhere((c) => c.id == 'trN');
     final stockBefore = app.stockOf(c);
@@ -70,7 +70,7 @@ void main() {
 
     // Tersimpan: dibuka ulang tetap batal, stok tetap.
     await app.flush();
-    final reopened = await AppState.open(db);
+    final reopened = await AppState.open(db, demo: true);
     final again = reopened.voidedInbounds.firstWhere((t) => t.id == tx.id);
     expect(again.voidReason, 'Salah timbang');
     expect(reopened.inbounds.where((t) => t.id == tx.id), isEmpty);

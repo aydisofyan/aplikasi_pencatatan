@@ -5,6 +5,7 @@ import 'app_state.dart';
 import 'data/database.dart';
 import 'screens/home_shell.dart';
 import 'screens/lock_screen.dart';
+import 'screens/sambutan_screen.dart';
 import 'services/drive_backup.dart';
 import 'services/notification_service.dart';
 import 'theme.dart';
@@ -75,7 +76,9 @@ class _PosPengepulAppState extends State<PosPengepulApp> {
           theme: buildTheme(Brightness.light),
           darkTheme: buildTheme(Brightness.dark),
           themeMode: AppScope.of(context).themeMode,
-          home: const HomeShell(),
+          home: AppScope.of(context).needsSetup
+              ? const SambutanScreen()
+              : const HomeShell(),
           // Layar kunci menutupi semua halaman tanpa membuang isian yang
           // sedang dikerjakan (mis. nota yang belum disimpan).
           builder: (context, child) => Stack(

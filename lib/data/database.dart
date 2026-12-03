@@ -23,7 +23,12 @@ class AppDatabase {
     DatabaseFactory? factory,
     String path = fileName,
   }) async {
-    final f = factory ?? (kIsWeb ? databaseFactoryFfiWeb : databaseFactory);
+    // Di web SQLite dijalankan langsung di halaman (tanpa web worker) agar
+    // tidak bergantung pada versi file sqflite_sw.js; data tetap tersimpan
+    // di IndexedDB browser.
+    final f =
+        factory ??
+        (kIsWeb ? databaseFactoryFfiWebNoWebWorker : databaseFactory);
     final db = await f.openDatabase(
       path,
       options: OpenDatabaseOptions(
@@ -147,6 +152,7 @@ class AppDatabase {
           key.startsWith('backup.') ||
           key.startsWith('notify.') ||
           key.startsWith('drive.') ||
+          key == 'setup.done' ||
           key.startsWith('reminder.'));
 
   /// Seluruh isi database sebagai peta yang siap diubah ke JSON.

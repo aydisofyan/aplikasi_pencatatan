@@ -56,7 +56,7 @@ void main() {
 
   test('backup ke Drive lalu pulihkan di HP baru', () async {
     final oldDb = await openDb('lama.db');
-    final oldApp = await AppState.open(oldDb);
+    final oldApp = await AppState.open(oldDb, demo: true);
     oldApp
       ..setDriveAccount('pengepul@gmail.com')
       ..addFisher(name: 'Pak Baru', boat: 'KM Baru', phone: '0812');
@@ -68,7 +68,7 @@ void main() {
     expect(store.files.values.first.$2, isNot(contains('pengepul@gmail.com')));
 
     final newDb = await openDb('baru.db');
-    final newApp = await AppState.open(newDb);
+    final newApp = await AppState.open(newDb, demo: true);
     final files = await service.listBackups();
     await newApp.restoreBackup(await service.fetch(files.first));
     expect(newApp.fishers.map((f) => f.name), contains('Pak Baru'));
@@ -79,7 +79,7 @@ void main() {
   test('hanya 10 backup terbaru yang disimpan', () async {
     final db = await openDb('prune.db');
     addTearDown(db.close);
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     for (var i = 0; i < 13; i++) {
       await service.backupNow(app);
     }
@@ -92,7 +92,7 @@ void main() {
   test('backup otomatis hanya jalan bila aktif dan sudah waktunya', () async {
     final db = await openDb('auto.db');
     addTearDown(db.close);
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     final now = DateTime.now();
     expect(DriveBackupService.isDue(app, now), isFalse); // belum diaktifkan
 
@@ -115,14 +115,14 @@ void main() {
 
   test('pengaturan Drive tersimpan setelah aplikasi dibuka ulang', () async {
     final db = await openDb('a.db');
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     final at = DateTime(2026, 12, 3, 17, 5);
     app
       ..setDriveAccount('pengepul@gmail.com')
       ..setDriveAuto(true)
       ..recordDriveBackup(at);
     await app.flush();
-    final reopened = await AppState.open(db);
+    final reopened = await AppState.open(db, demo: true);
     expect(reopened.driveEmail, 'pengepul@gmail.com');
     expect(reopened.driveAuto, isTrue);
     expect(reopened.lastDriveBackupAt, at);

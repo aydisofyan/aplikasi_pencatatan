@@ -28,8 +28,8 @@ class _DataMasterScreenState extends State<DataMasterScreen>
 
   void _add(AppState app) => switch (_tabs.index) {
     0 => showCommodityForm(context, app),
-    1 => _showNameDialog(context, app, app.drivers, 'Tambah sopir'),
-    _ => _showNameDialog(context, app, app.factories, 'Tambah pabrik'),
+    1 => showNameDialog(context, app, app.drivers, 'Tambah sopir'),
+    _ => showNameDialog(context, app, app.factories, 'Tambah pabrik'),
   };
 
   @override
@@ -383,7 +383,7 @@ class _NameList extends StatelessWidget {
                     children: [
                       IconButton(
                         tooltip: 'Ganti nama $name',
-                        onPressed: () => _showNameDialog(
+                        onPressed: () => showNameDialog(
                           context,
                           app,
                           list,
@@ -410,7 +410,7 @@ class _NameList extends StatelessWidget {
 }
 
 /// Dialog isian satu nama (tambah baru bila [old] null, selain itu ganti).
-Future<void> _showNameDialog(
+Future<void> showNameDialog(
   BuildContext context,
   AppState app,
   List<String> list,

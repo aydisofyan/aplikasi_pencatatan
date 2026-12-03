@@ -21,7 +21,7 @@ void main() {
   test('backup dari HP lama bisa dipulihkan di HP baru', () async {
     // HP lama: ada transaksi baru, harga terakhir, dan PIN.
     final oldDb = await openDb('lama.db');
-    final oldApp = await AppState.open(oldDb);
+    final oldApp = await AppState.open(oldDb, demo: true);
     final budi = oldApp.fishers.firstWhere((f) => f.name == 'Budi Santoso');
     final teri = oldApp.commodities.firstWhere((c) => c.id == 'trN');
     oldApp
@@ -41,7 +41,7 @@ void main() {
 
     // HP baru: data contoh awal, lalu dipulihkan dari file backup.
     final newDb = await openDb('baru.db');
-    final newApp = await AppState.open(newDb);
+    final newApp = await AppState.open(newDb, demo: true);
     final info = AppState.readBackupInfo(json);
     expect(info.fishers, 7);
     expect(info.inbounds, oldApp.inbounds.length);
@@ -63,7 +63,7 @@ void main() {
 
     // Tetap tersimpan setelah aplikasi dibuka ulang.
     await newApp.flush();
-    final reopened = await AppState.open(newDb);
+    final reopened = await AppState.open(newDb, demo: true);
     expect(reopened.inbounds.length, oldApp.inbounds.length);
     expect(reopened.fishers.length, 7);
 
@@ -82,7 +82,7 @@ void main() {
     );
 
     final db = await openDb('rusak.db');
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     final before = app.inbounds.length;
     final broken = AppState.readBackupInfo(
       '{"format":"${AppDatabase.backupFormat}","version":1,'

@@ -15,7 +15,7 @@ void main() {
         factory: databaseFactoryFfi,
         path: inMemoryDatabasePath,
       );
-      final first = await AppState.open(db);
+      final first = await AppState.open(db, demo: true);
       expect(first.hasPin, isFalse);
       expect(first.locked, isFalse);
 
@@ -26,7 +26,7 @@ void main() {
       expect(stored['pin.salt'], isNotEmpty);
 
       // Dibuka ulang: langsung terkunci, hanya PIN benar yang membuka.
-      final second = await AppState.open(db);
+      final second = await AppState.open(db, demo: true);
       expect(second.hasPin, isTrue);
       expect(second.locked, isTrue);
       expect(second.unlock('111111'), isFalse);
@@ -36,7 +36,7 @@ void main() {
 
       second.clearPin();
       await second.flush();
-      final third = await AppState.open(db);
+      final third = await AppState.open(db, demo: true);
       expect(third.hasPin, isFalse);
       expect(third.locked, isFalse);
       await db.close();

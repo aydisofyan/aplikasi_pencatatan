@@ -21,7 +21,7 @@ void main() {
 
   test('data master tersimpan, riwayat lama tetap utuh', () async {
     final db = await openDb('a.db');
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     final teri = app.commodities.firstWhere((c) => c.id == 'trN');
     final jengki = app.commodities.firstWhere((c) => c.id == 'trJ');
     final teriNotas = app.inbounds
@@ -68,7 +68,7 @@ void main() {
     expect(app.checkWeight(teri, 90).level, AnomalyLevel.critical);
 
     await app.flush();
-    final reopened = await AppState.open(db);
+    final reopened = await AppState.open(db, demo: true);
     final teri2 = reopened.commodities.firstWhere((c) => c.id == 'trN');
     expect(teri2.name, 'Teri Nasi Super');
     expect(teri2.buyPrice, 45000);
@@ -103,7 +103,7 @@ void main() {
 
   test('data master ikut backup dan pulihkan', () async {
     final oldDb = await openDb('lama.db');
-    final oldApp = await AppState.open(oldDb);
+    final oldApp = await AppState.open(oldDb, demo: true);
     oldApp.addCommodity(
       name: 'Cumi Kering',
       category: 'Cumi',
@@ -113,7 +113,7 @@ void main() {
     final json = await oldApp.createBackup();
 
     final newDb = await openDb('baru.db');
-    final newApp = await AppState.open(newDb);
+    final newApp = await AppState.open(newDb, demo: true);
     expect(
       newApp.commodities.map((c) => c.name),
       isNot(contains('Cumi Kering')),

@@ -93,7 +93,7 @@ void main() {
       factory: databaseFactoryFfi,
       path: inMemoryDatabasePath,
     );
-    final app = await AppState.open(db);
+    final app = await AppState.open(db, demo: true);
     final pin = app.remindersAt(at(9)).firstWhere((r) => r.key == 'pin');
     app
       ..dismissReminder(pin.key)
@@ -102,7 +102,7 @@ void main() {
     expect(app.remindersAt(at(9)).map((r) => r.key), isNot(contains('pin')));
 
     await app.flush();
-    final reopened = await AppState.open(db);
+    final reopened = await AppState.open(db, demo: true);
     expect(
       reopened.remindersAt(at(9)).map((r) => r.key),
       isNot(contains('pin')),

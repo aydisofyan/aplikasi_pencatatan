@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.example.pos_pengepul"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications & androidx.core terbaru butuh SDK 37 untuk
+    // dikompilasi (HP dengan Android lama tetap bisa memasang aplikasi).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
