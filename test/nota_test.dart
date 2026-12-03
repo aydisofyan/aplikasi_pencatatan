@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:pos_pengepul/format.dart';
@@ -6,21 +5,20 @@ import 'package:pos_pengepul/models.dart';
 import 'package:pos_pengepul/widgets/nota_image.dart';
 
 void main() {
-  const teri = Commodity(
+  final teri = Commodity(
     id: 'trN',
     name: 'Teri Nasi',
     category: 'Teri',
     buyPrice: 21000,
     maxKg: 120,
-    icon: Icons.set_meal_rounded,
   );
   final tx = InboundTx(
     id: 'NT-1',
     fisher: Fisher(id: 'F1', name: 'Budi', boat: 'KM A', phone: '0812'),
     date: DateTime(2026, 11, 1),
-    lines: const [
-      InboundLine(commodity: teri, weighings: [29, 30], price: 21000),
-      InboundLine(commodity: teri, weighings: [17], price: 20000),
+    lines: [
+      InboundLine(commodity: teri, weighings: const [29, 30], price: 21000),
+      InboundLine(commodity: teri, weighings: const [17], price: 20000),
     ],
     savingsDeposit: 0,
     balanceAfter: 0,

@@ -1,22 +1,60 @@
 import 'package:flutter/material.dart';
 
-/// Komoditas hasil laut yang dibeli dari nelayan.
+/// Komoditas hasil laut yang dibeli dari nelayan (data master).
+///
+/// Sengaja bisa diubah di tempat: semua nota menunjuk objek yang sama,
+/// jadi mengganti nama komoditas langsung terlihat di riwayat juga.
 class Commodity {
   final String id;
-  final String name;
-  final String category;
-  final int buyPrice; // Harga beli ke nelayan per kg
-  final double maxKg; // Batas wajar satu kali setor (dipakai deteksi anomali)
-  final IconData icon;
+  String name;
+  String category;
+  int buyPrice; // Harga acuan beli ke nelayan per kg
+  double maxKg; // Batas wajar satu kali timbang (dipakai deteksi anomali)
+  bool active; // Nonaktif = tidak muncul di Timbang, riwayat tetap utuh
 
-  const Commodity({
+  static const categories = [
+    'Rajungan',
+    'Teri',
+    'Udang',
+    'Cumi',
+    'Ikan',
+    'Lainnya',
+  ];
+
+  Commodity({
     required this.id,
     required this.name,
     required this.category,
     required this.buyPrice,
     required this.maxKg,
-    required this.icon,
+    this.active = true,
   });
+
+  IconData get icon => switch (category) {
+    'Rajungan' => Icons.phishing_rounded,
+    'Teri' || 'Ikan' => Icons.set_meal_rounded,
+    'Udang' => Icons.restaurant_rounded,
+    'Cumi' => Icons.water_rounded,
+    _ => Icons.inventory_2_rounded,
+  };
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'category': category,
+    'buyPrice': buyPrice,
+    'maxKg': maxKg,
+    'active': active,
+  };
+
+  factory Commodity.fromJson(Map<String, Object?> j) => Commodity(
+    id: j['id']! as String,
+    name: j['name']! as String,
+    category: j['category'] as String? ?? 'Lainnya',
+    buyPrice: (j['buyPrice']! as num).toInt(),
+    maxKg: (j['maxKg']! as num).toDouble(),
+    active: j['active'] as bool? ?? true,
+  );
 }
 
 class Fisher {

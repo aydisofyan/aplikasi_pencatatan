@@ -187,7 +187,7 @@ class _TimbangScreenState extends State<TimbangScreen> {
                 GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  itemCount: app.commodities.length,
+                  itemCount: app.activeCommodities.length,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: 10,
@@ -195,7 +195,7 @@ class _TimbangScreenState extends State<TimbangScreen> {
                     mainAxisExtent: 112,
                   ),
                   itemBuilder: (context, i) {
-                    final c = app.commodities[i];
+                    final c = app.activeCommodities[i];
                     final last = app.lastPriceOf(c);
                     final ofC = _lines.where((l) => l.commodity.id == c.id);
                     final inNota = ofC.isEmpty

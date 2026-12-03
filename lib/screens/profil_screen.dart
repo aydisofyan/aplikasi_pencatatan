@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/excel_export_sheet.dart';
 import 'backup_screen.dart';
+import 'data_master_screen.dart';
 import 'keamanan_screen.dart';
 import 'keuangan_screen.dart';
 
@@ -182,12 +183,10 @@ class ProfilScreen extends StatelessWidget {
               icon: Icons.category_rounded,
               color: const Color(0xFF0891B2),
               title: 'Data master',
-              subtitle: 'Komoditas & harga, sopir, pabrik',
-              trailing: Pill(
-                'Segera',
-                background: cs.surfaceContainerHighest,
-                foreground: cs.onSurfaceVariant,
-              ),
+              subtitle:
+                  '${app.activeCommodities.length} komoditas · '
+                  '${app.drivers.length} sopir · ${app.factories.length} pabrik',
+              onTap: () => _open(context, const DataMasterScreen()),
             ),
           ]),
 

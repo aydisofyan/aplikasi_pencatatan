@@ -16,14 +16,16 @@ import 'models.dart';
 class AppState extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
 
-  final commodities = const <Commodity>[
+  /// Data master komoditas (semua, termasuk yang nonaktif).
+  final commodities = _defaultCommodities();
+
+  static List<Commodity> _defaultCommodities() => [
     Commodity(
       id: 'rjA',
       name: 'Rajungan Super (A)',
       category: 'Rajungan',
       buyPrice: 95000,
       maxKg: 30,
-      icon: Icons.phishing_rounded,
     ),
     Commodity(
       id: 'rjB',
@@ -31,7 +33,6 @@ class AppState extends ChangeNotifier {
       category: 'Rajungan',
       buyPrice: 62000,
       maxKg: 25,
-      icon: Icons.phishing_rounded,
     ),
     Commodity(
       id: 'trN',
@@ -39,7 +40,6 @@ class AppState extends ChangeNotifier {
       category: 'Teri',
       buyPrice: 42000,
       maxKg: 120,
-      icon: Icons.set_meal_rounded,
     ),
     Commodity(
       id: 'trJ',
@@ -47,16 +47,21 @@ class AppState extends ChangeNotifier {
       category: 'Teri',
       buyPrice: 26000,
       maxKg: 150,
-      icon: Icons.set_meal_rounded,
     ),
   ];
 
-  final drivers = <String>['Cak Rofik', 'Mas Hafid', 'Pak Sutrisno'];
-  final factories = <String>[
+  /// Komoditas yang bisa dipilih saat menimbang.
+  List<Commodity> get activeCommodities =>
+      commodities.where((c) => c.active).toList();
+
+  static const _defaultDrivers = ['Cak Rofik', 'Mas Hafid', 'Pak Sutrisno'];
+  static const _defaultFactories = [
     'Pabrik Rajungan Gresik',
     'Cold Storage Pasuruan',
     'UD Mina Sejahtera',
   ];
+  final drivers = [..._defaultDrivers];
+  final factories = [..._defaultFactories];
 
   final fishers = <Fisher>[];
   final inbounds = <InboundTx>[];
@@ -94,6 +99,7 @@ class AppState extends ChangeNotifier {
     if (await db.isEmpty) {
       app._seed();
     } else {
+      app._applyMaster(await db.loadSettings());
       app._restore(await db.loadAll(app.commodities));
     }
     await app.flush();
@@ -226,6 +232,7 @@ class AppState extends ChangeNotifier {
         for (final e in _baseHistory.entries) e.key: [...e.value],
       });
     _seq = 1040;
+    _applyMaster(await db.loadSettings());
     _restore(await db.loadAll(commodities));
     locked = false; // Pemulihan dilakukan saat aplikasi sedang terbuka.
     notifyListeners();
@@ -296,6 +303,124 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     _persist((db) => db.setSetting('theme', mode.name));
     notifyListeners();
+  }
+
+  // -------------------------------------------------------- Data master
+  // Disimpan sebagai JSON di tabel settings, jadi ikut backup tanpa
+  // mengubah struktur tabel.
+  void _applyMaster(Map<String, String> s) {
+    List<Object?>? list(String key) {
+      final raw = s[key];
+      if (raw == null) return null;
+      final v = jsonDecode(raw);
+      return v is List ? v : null;
+    }
+
+    commodities
+      ..clear()
+      ..addAll(
+        list('master.commodities')?.map(
+              (e) => Commodity.fromJson(Map<String, Object?>.from(e! as Map)),
+            ) ??
+            _defaultCommodities(),
+      );
+    drivers
+      ..clear()
+      ..addAll(list('master.drivers')?.cast<String>() ?? _defaultDrivers);
+    factories
+      ..clear()
+      ..addAll(list('master.factories')?.cast<String>() ?? _defaultFactories);
+  }
+
+  void _persistMaster() {
+    final c = jsonEncode([for (final x in commodities) x.toJson()]);
+    final d = jsonEncode(drivers);
+    final f = jsonEncode(factories);
+    _persist((db) async {
+      await db.setSetting('master.commodities', c);
+      await db.setSetting('master.drivers', d);
+      await db.setSetting('master.factories', f);
+    });
+    notifyListeners();
+  }
+
+  static String _norm(String s) => s.trim().toLowerCase();
+
+  /// Pesan galat bila nama komoditas kosong atau sudah dipakai.
+  String? commodityNameError(String name, {String? exceptId}) {
+    if (name.trim().length < 2) return 'Nama minimal 2 huruf';
+    final dup = commodities.any(
+      (c) => c.id != exceptId && _norm(c.name) == _norm(name),
+    );
+    return dup ? 'Nama komoditas sudah ada' : null;
+  }
+
+  Commodity addCommodity({
+    required String name,
+    required String category,
+    required int buyPrice,
+    required double maxKg,
+  }) {
+    var n = commodities.length + 1;
+    while (commodities.any((c) => c.id == 'c$n')) {
+      n++;
+    }
+    final c = Commodity(
+      id: 'c$n',
+      name: name.trim(),
+      category: category,
+      buyPrice: buyPrice,
+      maxKg: maxKg,
+    );
+    commodities.add(c);
+    _persistMaster();
+    return c;
+  }
+
+  void updateCommodity(
+    Commodity c, {
+    required String name,
+    required String category,
+    required int buyPrice,
+    required double maxKg,
+    required bool active,
+  }) {
+    c
+      ..name = name.trim()
+      ..category = category
+      ..buyPrice = buyPrice
+      ..maxKg = maxKg
+      ..active = active;
+    _persistMaster();
+  }
+
+  /// Pesan galat untuk nama sopir/pabrik baru atau yang diganti.
+  String? listNameError(List<String> list, String name, {String? except}) {
+    if (name.trim().length < 2) return 'Nama minimal 2 huruf';
+    final dup = list.any((e) => e != except && _norm(e) == _norm(name));
+    return dup ? 'Nama sudah ada' : null;
+  }
+
+  /// Tambah, ganti nama, atau hapus sopir/pabrik. Surat jalan lama tetap
+  /// menyimpan nama aslinya, jadi riwayat tidak ikut berubah.
+  void addListItem(List<String> list, String name) {
+    list.add(name.trim());
+    _persistMaster();
+  }
+
+  void renameListItem(List<String> list, String old, String name) {
+    final i = list.indexOf(old);
+    if (i < 0) return;
+    list[i] = name.trim();
+    _persistMaster();
+  }
+
+  /// Minimal satu sopir dan satu pabrik harus tersisa.
+  bool removeListItem(List<String> list, String name) {
+    if (list.length <= 1) return false;
+    list.remove(name);
+    _persistMaster();
+    return true;
   }
 
   // ------------------------------------------------------- Profil usaha

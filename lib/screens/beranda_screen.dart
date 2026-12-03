@@ -249,7 +249,9 @@ class BerandaScreen extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   children: [
-                    for (final c in app.commodities)
+                    for (final c in app.commodities.where(
+                      (c) => c.active || app.stockOf(c) > 0,
+                    ))
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,

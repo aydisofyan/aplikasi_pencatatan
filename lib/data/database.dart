@@ -260,6 +260,12 @@ class AppDatabase {
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
+  /// Semua pengaturan (dibaca lebih dulu untuk data master).
+  Future<Map<String, String>> loadSettings() async => {
+    for (final r in await db.query('settings'))
+      r['key']! as String: r['value']! as String,
+  };
+
   Future<void> deleteSetting(String key) =>
       db.delete('settings', where: 'key = ?', whereArgs: [key]);
 
@@ -290,7 +296,20 @@ class AppDatabase {
   // -------------------------------------------------------------- Baca
   /// Muat seluruh isi database. Urutan daftar: terbaru di depan.
   Future<StoredData> loadAll(List<Commodity> commodities) async {
-    final byId = {for (final c in commodities) c.id: c};
+    final known = {for (final c in commodities) c.id: c};
+    // Komoditas yang tidak ada di data master (mis. backup lama) tetap
+    // dimuat sebagai komoditas nonaktif, supaya riwayat tidak hilang.
+    Commodity byIdOf(Object? id) => known.putIfAbsent(
+      id! as String,
+      () => Commodity(
+        id: id as String,
+        name: id,
+        category: 'Lainnya',
+        buyPrice: 0,
+        maxKg: 100,
+        active: false,
+      ),
+    );
     DateTime date(Object? ms) =>
         DateTime.fromMillisecondsSinceEpoch(ms! as int);
 
@@ -321,7 +340,7 @@ class AppDatabase {
           .putIfAbsent(r['inbound_id']! as String, () => [])
           .add(
             InboundLine(
-              commodity: byId[r['commodity_id']]!,
+              commodity: byIdOf(r['commodity_id']),
               weighings: weighings[r['id']] ?? const [],
               price: r['price']! as int,
               flagged: r['flagged'] == 1,
@@ -349,7 +368,7 @@ class AppDatabase {
           .putIfAbsent(r['shipment_id']! as String, () => [])
           .add(
             ShipmentLine(
-              commodity: byId[r['commodity_id']]!,
+              commodity: byIdOf(r['commodity_id']),
               kg: (r['kg']! as num).toDouble(),
               factoryPrice: r['factory_price']! as int,
               avgCost: r['avg_cost']! as int,
