@@ -146,6 +146,7 @@ class AppDatabase {
       (key.startsWith('pin.') ||
           key.startsWith('backup.') ||
           key.startsWith('notify.') ||
+          key.startsWith('drive.') ||
           key.startsWith('reminder.'));
 
   /// Seluruh isi database sebagai peta yang siap diubah ke JSON.

@@ -5,6 +5,7 @@ import 'app_state.dart';
 import 'data/database.dart';
 import 'screens/home_shell.dart';
 import 'screens/lock_screen.dart';
+import 'services/drive_backup.dart';
 import 'services/notification_service.dart';
 import 'theme.dart';
 
@@ -15,6 +16,8 @@ Future<void> main() async {
   runApp(PosPengepulApp(state: app));
   // Jadwalkan ulang notifikasi pengingat (Android) tanpa menahan tampilan.
   NotificationService.instance.apply(app).ignore();
+  // Backup harian ke Google Drive bila diaktifkan dan sudah waktunya.
+  DriveBackupService.instance.autoBackup(app).ignore();
 }
 
 class PosPengepulApp extends StatefulWidget {

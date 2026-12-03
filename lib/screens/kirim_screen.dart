@@ -4,6 +4,7 @@ import '../app_state.dart';
 import '../format.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../services/drive_backup.dart';
 import '../widgets/common.dart';
 import '../widgets/day_bar.dart';
 import '../widgets/numpad_sheet.dart';
@@ -89,6 +90,8 @@ class _KirimScreenState extends State<KirimScreen> {
       _price.clear();
       _skip.clear();
     });
+    // Setelah kirim ke pabrik, data hari itu lengkap: backup ke Drive.
+    DriveBackupService.instance.autoBackup(app, force: true).ignore();
     await showWhatsAppPreview(
       context,
       recipient: '$driver (sopir) & $factory',

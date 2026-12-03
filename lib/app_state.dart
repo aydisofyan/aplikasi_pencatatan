@@ -161,6 +161,9 @@ class AppState extends ChangeNotifier {
         (jsonDecode(s['reminder.dismissed'] ?? '[]') as List).cast<String>(),
       );
     shipNotifyAt = _parseTime(s['notify.ship']);
+    driveEmail = s['drive.email'];
+    driveAuto = s['drive.auto'] == '1';
+    lastDriveBackupAt = DateTime.tryParse(s['drive.last'] ?? '');
     backupNotify = s['notify.backup'] == '1';
     profile = BusinessProfile(
       name: s['biz.name'] ?? BusinessProfile.defaultName,
@@ -436,6 +439,34 @@ class AppState extends ChangeNotifier {
     list.remove(name);
     _persistMaster();
     return true;
+  }
+
+  // ------------------------------------------------ Backup Google Drive
+  /// Akun Google yang terhubung untuk backup otomatis (null = belum).
+  String? driveEmail;
+  bool driveAuto = false;
+  DateTime? lastDriveBackupAt;
+
+  void setDriveAccount(String? email) {
+    driveEmail = email;
+    _persist(
+      (db) => email == null
+          ? db.deleteSetting('drive.email')
+          : db.setSetting('drive.email', email),
+    );
+    notifyListeners();
+  }
+
+  void setDriveAuto(bool on) {
+    driveAuto = on;
+    _persist((db) => db.setSetting('drive.auto', on ? '1' : '0'));
+    notifyListeners();
+  }
+
+  void recordDriveBackup(DateTime at) {
+    lastDriveBackupAt = at;
+    _persist((db) => db.setSetting('drive.last', at.toIso8601String()));
+    notifyListeners();
   }
 
   // ------------------------------------------------ Pengingat & notifikasi

@@ -1,11 +1,14 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app_state.dart';
 import '../format.dart';
+import '../services/drive_backup.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -66,7 +69,6 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   Future<void> _restore() async {
-    final app = AppScope.read(context);
     final file = await FilePicker.pickFile(
       dialogTitle: 'Pilih file backup',
       type: FileType.custom,
@@ -85,7 +87,12 @@ class _BackupScreenState extends State<BackupScreen> {
       return;
     }
     if (!mounted) return;
+    await _confirmAndRestore(info);
+  }
 
+  /// Tampilkan ringkasan backup, lalu ganti data bila dikonfirmasi.
+  Future<void> _confirmAndRestore(BackupInfo info) async {
+    final app = AppScope.read(context);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -138,6 +145,203 @@ class _BackupScreenState extends State<BackupScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // ------------------------------------------------------- Google Drive
+  Future<void> _driveAction(Future<void> Function() action) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+    } on GoogleSignInException catch (e) {
+      if (mounted) {
+        _toast(
+          e.code == GoogleSignInExceptionCode.canceled
+              ? 'Login Google dibatalkan.'
+              : 'Login Google gagal (${e.code.name}). Cek pengaturan '
+                    'Client ID di Google Cloud.',
+        );
+      }
+    } catch (e) {
+      if (mounted) _toast('Google Drive: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _driveConnect() => _driveAction(() async {
+    final app = AppScope.read(context);
+    await DriveBackupService.instance.connect(app);
+    app.setDriveAuto(true);
+    await DriveBackupService.instance.backupNow(app);
+    if (mounted) _toast('Terhubung. Backup pertama sudah tersimpan di Drive.');
+  });
+
+  Future<void> _driveBackupNow() => _driveAction(() async {
+    await DriveBackupService.instance.backupNow(AppScope.read(context));
+    if (mounted) _toast('Backup tersimpan di Google Drive.');
+  });
+
+  Future<void> _driveRestore() => _driveAction(() async {
+    final files = await DriveBackupService.instance.listBackups();
+    if (!mounted) return;
+    if (files.isEmpty) {
+      _toast('Belum ada backup di Google Drive akun ini.');
+      return;
+    }
+    final picked = await showModalBottomSheet<DriveBackupFile>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                'Pilih backup di Google Drive',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            for (final (i, f) in files.indexed)
+              ListTile(
+                leading: const Icon(Icons.cloud_rounded),
+                title: Text(formatDateTime(f.createdAt)),
+                subtitle: Text(i == 0 ? 'Terbaru · ${f.name}' : f.name),
+                onTap: () => Navigator.pop(context, f),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final info = await DriveBackupService.instance.fetch(picked);
+    if (mounted) {
+      setState(() => _busy = false);
+      await _confirmAndRestore(info);
+    }
+  });
+
+  Future<void> _driveDisconnect() => _driveAction(() async {
+    await DriveBackupService.instance.disconnect(AppScope.read(context));
+    if (mounted) _toast('Akun Google diputus. Backup lama tetap ada di Drive.');
+  });
+
+  Widget _driveCard(AppState app) {
+    final cs = Theme.of(context).colorScheme;
+    final status = context.status;
+    final service = DriveBackupService.instance;
+    final note = TextStyle(color: cs.onSurfaceVariant, fontSize: 13);
+
+    if (!DriveBackupService.supported) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.cloud_sync_rounded),
+          title: const Text('Backup otomatis ke Google Drive'),
+          subtitle: Text(
+            kIsWeb || defaultTargetPlatform != TargetPlatform.android
+                ? 'Hanya tersedia di aplikasi Android.'
+                : 'Belum diaktifkan pengembang: Client ID Google belum diisi '
+                      'di lib/config.dart.',
+            style: note,
+          ),
+        ),
+      );
+    }
+
+    final connected = service.connected && app.driveEmail != null;
+    if (!connected) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.cloud_sync_rounded),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Backup otomatis ke Google Drive',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Login sekali dengan akun Google. Setelah itu data dibackup '
+                'sendiri setiap selesai kirim ke pabrik dan setiap hari. Di HP '
+                'baru cukup login akun yang sama lalu pulihkan.',
+                style: note,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _busy ? null : _driveConnect,
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Hubungkan akun Google'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => _driveAction(() async {
+                        await service.connect(app);
+                        if (mounted) setState(() {});
+                        await _driveRestore();
+                      }),
+                icon: const Icon(Icons.restore_rounded),
+                label: const Text('Pulihkan dari Drive (HP baru)'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final last = app.lastDriveBackupAt;
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            leading: Icon(Icons.cloud_done_rounded, color: status.success),
+            title: const Text('Google Drive terhubung'),
+            subtitle: Text(app.driveEmail!),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.autorenew_rounded),
+            title: const Text('Backup otomatis'),
+            subtitle: Text(
+              last == null
+                  ? 'Setelah kirim ke pabrik & setiap hari'
+                  : 'Terakhir ${formatDateTime(last)}',
+            ),
+            value: app.driveAuto,
+            onChanged: app.setDriveAuto,
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          ListTile(
+            leading: const Icon(Icons.cloud_upload_rounded),
+            title: const Text('Backup ke Drive sekarang'),
+            onTap: _busy ? null : _driveBackupNow,
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore_rounded),
+            title: const Text('Pulihkan dari Drive'),
+            subtitle: Text(
+              'Menyimpan ${DriveBackupService.keep} backup terakhir',
+              style: note,
+            ),
+            onTap: _busy ? null : _driveRestore,
+          ),
+          ListTile(
+            leading: Icon(Icons.logout_rounded, color: cs.error),
+            title: Text('Putuskan akun', style: TextStyle(color: cs.error)),
+            onTap: _busy ? null : _driveDisconnect,
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -225,7 +429,10 @@ class _BackupScreenState extends State<BackupScreen> {
             label: const Text('Pulihkan dari file backup'),
           ),
 
-          const SectionHeader('Cara menyimpan ke Google Drive'),
+          const SectionHeader('Otomatis ke Google Drive'),
+          _driveCard(app),
+
+          const SectionHeader('Cara backup manual ke Google Drive'),
           Card(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
