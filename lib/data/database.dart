@@ -181,6 +181,9 @@ class AppDatabase {
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
+  Future<void> deleteSetting(String key) =>
+      db.delete('settings', where: 'key = ?', whereArgs: [key]);
+
   static Future<void> _updateSavings(Transaction txn, Fisher f) => txn.update(
     'fishers',
     {'savings': f.savings},

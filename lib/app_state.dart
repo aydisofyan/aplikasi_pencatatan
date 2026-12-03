@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:math' as math;
+
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter/material.dart';
 
@@ -134,6 +137,9 @@ class AppState extends ChangeNotifier {
 
     final s = data.settings;
     themeMode = ThemeMode.values.asNameMap()[s['theme']] ?? ThemeMode.system;
+    _pinSalt = s['pin.salt'];
+    _pinHash = s['pin.hash'];
+    locked = hasPin;
     for (final c in commodities) {
       final p = int.tryParse(s['price.${c.id}'] ?? '');
       if (p != null) _lastPrice[c.id] = p;
@@ -145,6 +151,63 @@ class AppState extends ChangeNotifier {
       final n = int.tryParse(id.split('-').last);
       if (n != null && n >= _seq) _seq = n + 1;
     }
+  }
+
+  // ------------------------------------------------------------ Kunci PIN
+  // PIN tidak disimpan apa adanya: yang disimpan hanya hash SHA-256 dari
+  // garam acak + PIN, sehingga isi database tidak membocorkan PIN.
+  String? _pinSalt;
+  String? _pinHash;
+
+  /// true = layar kunci sedang tampil.
+  bool locked = false;
+
+  bool get hasPin => _pinHash != null;
+
+  static String _hashPin(String salt, String pin) =>
+      sha256.convert(utf8.encode('$salt:$pin')).toString();
+
+  bool verifyPin(String pin) => hasPin && _hashPin(_pinSalt!, pin) == _pinHash;
+
+  /// Pasang atau ganti PIN.
+  void setPin(String pin) {
+    final rnd = math.Random.secure();
+    final salt = base64Url.encode([
+      for (var i = 0; i < 16; i++) rnd.nextInt(256),
+    ]);
+    _pinSalt = salt;
+    _pinHash = _hashPin(salt, pin);
+    final hash = _pinHash!;
+    _persist((db) async {
+      await db.setSetting('pin.salt', salt);
+      await db.setSetting('pin.hash', hash);
+    });
+    notifyListeners();
+  }
+
+  void clearPin() {
+    _pinSalt = null;
+    _pinHash = null;
+    locked = false;
+    _persist((db) async {
+      await db.deleteSetting('pin.salt');
+      await db.deleteSetting('pin.hash');
+    });
+    notifyListeners();
+  }
+
+  void lock() {
+    if (!hasPin || locked) return;
+    locked = true;
+    notifyListeners();
+  }
+
+  /// Buka kunci bila PIN benar.
+  bool unlock(String pin) {
+    if (!verifyPin(pin)) return false;
+    locked = false;
+    notifyListeners();
+    return true;
   }
 
   void toggleTheme(Brightness current) {

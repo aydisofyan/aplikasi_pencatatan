@@ -5,6 +5,7 @@ import '../format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/day_bar.dart';
+import 'keamanan_screen.dart';
 import 'keuangan_screen.dart';
 
 class BerandaScreen extends StatelessWidget {
@@ -73,6 +74,20 @@ class BerandaScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                IconButton.filledTonal(
+                  tooltip: 'Keamanan & kunci PIN',
+                  style: IconButton.styleFrom(
+                    backgroundColor: cs.surface,
+                    side: BorderSide(color: cs.outlineVariant),
+                  ),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const KeamananScreen()),
+                  ),
+                  icon: Icon(
+                    app.hasPin ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  ),
+                ),
+                const SizedBox(width: 6),
                 IconButton.filledTonal(
                   tooltip: theme.brightness == Brightness.dark
                       ? 'Ganti ke mode terang'

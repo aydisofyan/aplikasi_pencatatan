@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_state.dart';
 import 'data/database.dart';
 import 'screens/home_shell.dart';
+import 'screens/lock_screen.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -25,8 +26,29 @@ class PosPengepulApp extends StatefulWidget {
 class _PosPengepulAppState extends State<PosPengepulApp> {
   late final _state = widget.state ?? AppState();
 
+  /// Kunci otomatis bila aplikasi ditinggal (di latar belakang) selama ini.
+  static const autoLockAfter = Duration(minutes: 1);
+  DateTime? _hiddenAt;
+  late final _lifecycle = AppLifecycleListener(
+    onHide: () => _hiddenAt = DateTime.now(),
+    onShow: () {
+      final since = _hiddenAt;
+      _hiddenAt = null;
+      if (since != null && DateTime.now().difference(since) >= autoLockAfter) {
+        _state.lock();
+      }
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     _state.dispose();
     super.dispose();
   }
@@ -47,6 +69,15 @@ class _PosPengepulAppState extends State<PosPengepulApp> {
           darkTheme: buildTheme(Brightness.dark),
           themeMode: AppScope.of(context).themeMode,
           home: const HomeShell(),
+          // Layar kunci menutupi semua halaman tanpa membuang isian yang
+          // sedang dikerjakan (mis. nota yang belum disimpan).
+          builder: (context, child) => Stack(
+            children: [
+              ?child,
+              if (AppScope.of(context).locked)
+                const Positioned.fill(child: LockScreen()),
+            ],
+          ),
         ),
       ),
     );
