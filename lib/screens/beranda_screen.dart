@@ -7,6 +7,7 @@ import '../widgets/common.dart';
 import '../widgets/day_bar.dart';
 import 'backup_screen.dart';
 import 'keuangan_screen.dart';
+import 'pengingat_screen.dart';
 import 'profil_screen.dart';
 
 class BerandaScreen extends StatelessWidget {
@@ -75,21 +76,7 @@ class BerandaScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton.filledTonal(
-                  tooltip: theme.brightness == Brightness.dark
-                      ? 'Ganti ke mode terang'
-                      : 'Ganti ke mode gelap',
-                  style: IconButton.styleFrom(
-                    backgroundColor: cs.surface,
-                    side: BorderSide(color: cs.outlineVariant),
-                  ),
-                  onPressed: () => app.toggleTheme(theme.brightness),
-                  icon: Icon(
-                    theme.brightness == Brightness.dark
-                        ? Icons.light_mode_rounded
-                        : Icons.dark_mode_rounded,
-                  ),
-                ),
+                ReminderBell(onNavigate: onNavigate),
                 const SizedBox(width: 6),
                 Semantics(
                   button: true,

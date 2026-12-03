@@ -9,6 +9,7 @@ import 'backup_screen.dart';
 import 'data_master_screen.dart';
 import 'keamanan_screen.dart';
 import 'keuangan_screen.dart';
+import 'pengingat_screen.dart';
 
 const appVersion = '1.0.0';
 
@@ -271,6 +272,14 @@ class ProfilScreen extends StatelessWidget {
           ),
 
           group('Lainnya', [
+            tile(
+              icon: Icons.notifications_active_rounded,
+              color: cs.error,
+              title: 'Pengingat & notifikasi',
+              subtitle:
+                  '${app.remindersAt(DateTime.now()).length} pengingat aktif',
+              onTap: () => _open(context, const PengingatScreen()),
+            ),
             tile(
               icon: Icons.menu_book_rounded,
               color: const Color(0xFFD97706),

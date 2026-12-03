@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'data/database.dart';
 import 'data/finance.dart';
+import 'data/reminders.dart';
 import 'format.dart';
 import 'models.dart';
 
@@ -154,6 +155,13 @@ class AppState extends ChangeNotifier {
     final s = data.settings;
     themeMode = ThemeMode.values.asNameMap()[s['theme']] ?? ThemeMode.system;
     lastBackupAt = DateTime.tryParse(s['backup.last'] ?? '');
+    dismissedReminders
+      ..clear()
+      ..addAll(
+        (jsonDecode(s['reminder.dismissed'] ?? '[]') as List).cast<String>(),
+      );
+    shipNotifyAt = _parseTime(s['notify.ship']);
+    backupNotify = s['notify.backup'] == '1';
     profile = BusinessProfile(
       name: s['biz.name'] ?? BusinessProfile.defaultName,
       owner: s['biz.owner'] ?? '',
@@ -428,6 +436,63 @@ class AppState extends ChangeNotifier {
     list.remove(name);
     _persistMaster();
     return true;
+  }
+
+  // ------------------------------------------------ Pengingat & notifikasi
+  /// Kunci pengingat yang sudah ditutup pengguna.
+  final dismissedReminders = <String>{};
+
+  /// Jam pengingat harian "kirim ke pabrik" di HP (null = mati).
+  TimeOfDay? shipNotifyAt;
+
+  /// Pengingat backup mingguan (Minggu malam) di HP.
+  bool backupNotify = false;
+
+  static TimeOfDay? _parseTime(String? v) {
+    final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(v ?? '');
+    if (m == null) return null;
+    return TimeOfDay(hour: int.parse(m[1]!), minute: int.parse(m[2]!));
+  }
+
+  /// Pengingat yang berlaku sekarang dan belum ditutup.
+  List<Reminder> remindersAt(DateTime now) => buildReminders(
+    this,
+    now,
+  ).where((r) => !dismissedReminders.contains(r.key)).toList();
+
+  void dismissReminder(String key) {
+    dismissedReminders.add(key);
+    // Simpan secukupnya; kunci lama tidak akan muncul lagi.
+    final keep = dismissedReminders.toList();
+    if (keep.length > 60) {
+      dismissedReminders
+        ..clear()
+        ..addAll(keep.sublist(keep.length - 60));
+    }
+    final json = jsonEncode(dismissedReminders.toList());
+    _persist((db) => db.setSetting('reminder.dismissed', json));
+    notifyListeners();
+  }
+
+  void restoreReminders() {
+    dismissedReminders.clear();
+    _persist((db) => db.setSetting('reminder.dismissed', '[]'));
+    notifyListeners();
+  }
+
+  void setShipNotify(TimeOfDay? at) {
+    shipNotifyAt = at;
+    final v = at == null
+        ? ''
+        : '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+    _persist((db) => db.setSetting('notify.ship', v));
+    notifyListeners();
+  }
+
+  void setBackupNotify(bool on) {
+    backupNotify = on;
+    _persist((db) => db.setSetting('notify.backup', on ? '1' : '0'));
+    notifyListeners();
   }
 
   // ------------------------------------------------------- Profil usaha

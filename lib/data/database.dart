@@ -138,10 +138,15 @@ class AppDatabase {
     'settings',
   ];
 
-  /// Pengaturan yang tidak ikut backup: PIN tetap milik HP masing-masing,
-  /// supaya memulihkan backup tidak mengunci aplikasi dengan PIN lama.
+  /// Pengaturan yang tidak ikut backup karena milik HP masing-masing: PIN
+  /// (agar pemulihan tidak mengunci dengan PIN lama), waktu backup, jadwal
+  /// notifikasi, dan pengingat yang sudah ditutup.
   static bool _skipSetting(Object? key) =>
-      key is String && (key.startsWith('pin.') || key.startsWith('backup.'));
+      key is String &&
+      (key.startsWith('pin.') ||
+          key.startsWith('backup.') ||
+          key.startsWith('notify.') ||
+          key.startsWith('reminder.'));
 
   /// Seluruh isi database sebagai peta yang siap diubah ke JSON.
   Future<Map<String, Object?>> exportData() async {

@@ -5,12 +5,16 @@ import 'app_state.dart';
 import 'data/database.dart';
 import 'screens/home_shell.dart';
 import 'screens/lock_screen.dart';
+import 'services/notification_service.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = await AppDatabase.open();
-  runApp(PosPengepulApp(state: await AppState.open(db)));
+  final app = await AppState.open(db);
+  runApp(PosPengepulApp(state: app));
+  // Jadwalkan ulang notifikasi pengingat (Android) tanpa menahan tampilan.
+  NotificationService.instance.apply(app).ignore();
 }
 
 class PosPengepulApp extends StatefulWidget {
